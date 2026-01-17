@@ -61,12 +61,12 @@ app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
-      scriptSrc: ["'self'", "'unsafe-inline'", "https://unpkg.com", "https://js.stripe.com"],
-      styleSrc: ["'self'", "'unsafe-inline'", "https://unpkg.com"],
+      scriptSrc: ["'self'", "'unsafe-inline'", "https://unpkg.com", "https://js.stripe.com", "https://cdn.jsdelivr.net"],
+      styleSrc: ["'self'", "'unsafe-inline'", "https://unpkg.com", "https://cdn.jsdelivr.net"],
       imgSrc: ["'self'", "data:", "https:", "blob:"],
       connectSrc: ["'self'", "wss:", "ws:", "https://api.stripe.com"],
       frameSrc: ["'self'", "https://js.stripe.com"],
-      fontSrc: ["'self'", "https://fonts.gstatic.com"],
+      fontSrc: ["'self'", "https://fonts.gstatic.com", "https://cdn.jsdelivr.net"],
     },
   },
   crossOriginEmbedderPolicy: false,
@@ -1249,6 +1249,10 @@ app.get('/dropper', (req, res) => {
 
 app.get('/merchants-signup', (req, res) => {
   res.sendFile(path.join(__dirname, '../public/merchants-signup.html'));
+});
+
+app.get('/appstore', (req, res) => {
+  res.sendFile(path.join(__dirname, '../public/appstore.html'));
 });
 
 app.get('/owner', (req, res) => {

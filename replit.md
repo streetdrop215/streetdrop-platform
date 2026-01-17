@@ -209,7 +209,53 @@ The platform implements comprehensive security hardening:
 ### SQL Injection Prevention
 - All database queries use parameterized statements
 
+## App Store / Marketplace
+The platform includes an integrated App Store for discovering and managing integrations:
+
+### Access
+- URL: `/appstore`
+- Link available on homepage
+
+### Integration Categories
+- **Payments**: Stripe, PayPal
+- **Analytics**: Google Analytics, Mixpanel
+- **Marketing**: Mailchimp, HubSpot CRM
+- **Shipping**: Google Maps, Shippo
+- **Communication**: Twilio SMS, Slack
+- **Productivity**: Zapier, QuickBooks
+
+### Features
+- Search and filter integrations by category
+- Featured integrations showcase
+- Install/uninstall flow with feature details
+- Rating and review display
+
+## Mobile App Publishing
+To publish StreetDrop as a mobile app:
+
+### iOS (App Store)
+1. Create a mobile app version using React Native/Expo
+2. Join Apple Developer Program ($99/year)
+3. Build and test on Expo Go
+4. Submit to TestFlight for beta testing
+5. Complete App Store Connect listing (name, category, screenshots, privacy policy)
+6. Submit for App Store review (1-2 days typical)
+
+### Android (Google Play)
+1. Create a mobile app version using React Native/Expo
+2. Register for Google Play Console ($25 one-time)
+3. Build APK/AAB with Expo
+4. Create store listing with screenshots and descriptions
+5. Submit for review and publish
+
+### Requirements for Both Platforms
+- Privacy policy URL
+- App screenshots for various device sizes
+- Age rating questionnaire
+- App description and keywords
+
 ## Recent Changes
+- 2026-01-17: Added App Store/Marketplace for integrations and add-ons
 - 2026-01-17: Added proper login UI with password authentication to all portals
 - 2026-01-17: Added Dropper Portal for walking/bicycle deliveries
 - 2026-01-17: Added distance calculation and nearest driver matching

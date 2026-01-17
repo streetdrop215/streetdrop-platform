@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>App Store - StreetDrop</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css">
+  <style>
+    :root {
+      --primary: #6366f1;
+      --primary-dark: #4f46e5;
+      --secondary: #10b981;
+      --dark: #1e293b;
+      --light: #f8fafc;
+    }
+    body { background: var(--light); font-family: 'Segoe UI', system-ui, sans-serif; }
+    .navbar { background: var(--dark); }
+    .navbar-brand { font-weight: 700; color: #fff !important; }
+    .hero { background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%); color: #fff; padding: 60px 0 40px; }
+    .hero h1 { font-weight: 700; }
+    .search-box { max-width: 500px; margin: 0 auto; }
+    .search-box .form-control { border-radius: 50px; padding: 12px 24px; border: none; box-shadow: 0 4px 20px rgba(0,0,0,0.15); }
+    .search-box .btn { border-radius: 50px; padding: 12px 24px; }
+    .category-pills { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 24px; }
+    .category-pill { background: rgba(255,255,255,0.2); color: #fff; border: none; padding: 8px 20px; border-radius: 50px; cursor: pointer; transition: all 0.2s; }
+    .category-pill:hover, .category-pill.active { background: #fff; color: var(--primary); }
+    .app-card { background: #fff; border-radius: 16px; padding: 24px; box-shadow: 0 2px 12px rgba(0,0,0,0.06); transition: all 0.3s; height: 100%; }
+    .app-card:hover { transform: translateY(-4px); box-shadow: 0 8px 30px rgba(0,0,0,0.12); }
+    .app-icon { width: 64px; height: 64px; border-radius: 14px; display: flex; align-items: center; justify-content: center; font-size: 28px; margin-bottom: 16px; }
+    .app-title { font-weight: 600; font-size: 1.1rem; margin-bottom: 4px; }
+    .app-developer { color: #64748b; font-size: 0.85rem; margin-bottom: 12px; }
+    .app-description { color: #475569; font-size: 0.9rem; margin-bottom: 16px; flex-grow: 1; }
+    .app-meta { display: flex; justify-content: space-between; align-items: center; }
+    .app-rating { color: #f59e0b; }
+    .app-price { font-weight: 600; color: var(--secondary); }
+    .app-price.free { color: var(--secondary); }
+    .badge-category { background: #e0e7ff; color: var(--primary); font-weight: 500; font-size: 0.75rem; padding: 4px 10px; border-radius: 20px; }
+    .btn-install { background: var(--primary); color: #fff; border: none; padding: 8px 20px; border-radius: 8px; font-weight: 500; }
+    .btn-install:hover { background: var(--primary-dark); color: #fff; }
+    .btn-installed { background: #e0e7ff; color: var(--primary); border: none; }
+    .featured-section { background: #fff; padding: 40px 0; margin-bottom: 30px; }
+    .section-title { font-weight: 700; margin-bottom: 24px; }
+    .featured-card { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border-radius: 20px; padding: 30px; color: #fff; height: 100%; }
+    .featured-card h4 { font-weight: 700; }
+    .stats-row { display: flex; gap: 30px; margin-top: 16px; }
+    .stat-item { text-align: center; }
+    .stat-value { font-size: 1.5rem; font-weight: 700; }
+    .stat-label { font-size: 0.8rem; opacity: 0.8; }
+    .modal-app-icon { width: 80px; height: 80px; border-radius: 18px; display: flex; align-items: center; justify-content: center; font-size: 36px; }
+    .screenshot-gallery { display: flex; gap: 10px; overflow-x: auto; padding: 10px 0; }
+    .screenshot { height: 200px; border-radius: 12px; object-fit: cover; }
+    .feature-list { list-style: none; padding: 0; }
+    .feature-list li { padding: 8px 0; border-bottom: 1px solid #e2e8f0; display: flex; align-items: center; gap: 10px; }
+    .feature-list li:last-child { border-bottom: none; }
+    .feature-list i { color: var(--secondary); }
+  </style>
+</head>
+<body>
+  <nav class="navbar navbar-expand-lg navbar-dark">
+    <div class="container">
+      <a class="navbar-brand" href="/"><i class="bi bi-lightning-charge-fill"></i> StreetDrop</a>
+      <div class="navbar-nav ms-auto">
+        <a class="nav-link" href="/merchant">Merchant Portal</a>
+        <a class="nav-link" href="/admin">Admin</a>
+      </div>
+    </div>
+  </nav>
+
+  <section class="hero">
+    <div class="container text-center">
+      <h1>App Store</h1>
+      <p class="lead mb-4">Discover integrations to supercharge your delivery business</p>
+      <div class="search-box">
+        <div class="input-group">
+          <input type="text" class="form-control" placeholder="Search apps and integrations..." id="searchInput">
+          <button class="btn btn-light" type="button"><i class="bi bi-search"></i></button>
+        </div>
+      </div>
+      <div class="category-pills">
+        <button class="category-pill active" data-category="all">All</button>
+        <button class="category-pill" data-category="payments">Payments</button>
+        <button class="category-pill" data-category="analytics">Analytics</button>
+        <button class="category-pill" data-category="marketing">Marketing</button>
+        <button class="category-pill" data-category="shipping">Shipping</button>
+        <button class="category-pill" data-category="communication">Communication</button>
+        <button class="category-pill" data-category="productivity">Productivity</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="featured-section">
+    <div class="container">
+      <h3 class="section-title">Featured Integrations</h3>
+      <div class="row g-4">
+        <div class="col-md-6">
+          <div class="featured-card">
+            <div class="d-flex align-items-center gap-3 mb-3">
+              <div class="app-icon bg-white text-primary">
+                <i class="bi bi-stripe"></i>
+              </div>
+              <div>
+                <h4 class="mb-0">Stripe Payments</h4>
+                <small>Accept payments worldwide</small>
+              </div>
+            </div>
+            <p>Process credit cards, digital wallets, and more with industry-leading security and reliability.</p>
+            <div class="stats-row">
+              <div class="stat-item">
+                <div class="stat-value">10M+</div>
+                <div class="stat-label">Transactions</div>
+              </div>
+              <div class="stat-item">
+                <div class="stat-value">99.99%</div>
+                <div class="stat-label">Uptime</div>
+              </div>
+              <div class="stat-item">
+                <div class="stat-value">135+</div>
+                <div class="stat-label">Currencies</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <div class="featured-card" style="background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);">
+            <div class="d-flex align-items-center gap-3 mb-3">
+              <div class="app-icon bg-white text-success">
+                <i class="bi bi-graph-up-arrow"></i>
+              </div>
+              <div>
+                <h4 class="mb-0">Advanced Analytics</h4>
+                <small>Data-driven decisions</small>
+              </div>
+            </div>
+            <p>Get deep insights into your delivery operations with real-time dashboards and custom reports.</p>
+            <div class="stats-row">
+              <div class="stat-item">
+                <div class="stat-value">50+</div>
+                <div class="stat-label">Metrics</div>
+              </div>
+              <div class="stat-item">
+                <div class="stat-value">Real-time</div>
+                <div class="stat-label">Updates</div>
+              </div>
+              <div class="stat-item">
+                <div class="stat-value">PDF/CSV</div>
+                <div class="stat-label">Export</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="py-4">
+    <div class="container">
+      <h3 class="section-title">All Apps</h3>
+      <div class="row g-4" id="appGrid">
+      </div>
+    </div>
+  </section>
+
+  <div class="modal fade" id="appModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-content">
+        <div class="modal-header border-0">
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body" id="modalContent">
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+  <script>
+    const apps = [
+      {
+        id: 1,
+        name: 'Stripe Payments',
+        developer: 'Stripe, Inc.',
+        description: 'Accept credit cards, digital wallets, and international payments with enterprise-grade security.',
+        category: 'payments',
+        icon: 'bi-credit-card-fill',
+        iconBg: '#635bff',
+        rating: 4.9,
+        reviews: 12500,
+        price: 'Free',
+        installed: true,
+        features: ['Credit/Debit Cards', 'Apple Pay & Google Pay', 'ACH Transfers', 'Subscription Billing', 'Fraud Detection', 'Global Payments']
+      },
+      {
+        id: 2,
+        name: 'PayPal',
+        developer: 'PayPal Holdings',
+        description: 'Enable PayPal checkout for millions of customers who prefer this trusted payment method.',
+        category: 'payments',
+        icon: 'bi-paypal',
+        iconBg: '#003087',
+        rating: 4.7,
+        reviews: 8200,
+        price: 'Free',
+        installed: false,
+        features: ['PayPal Checkout', 'Pay Later Options', 'Buyer Protection', 'Multi-Currency', 'Mobile Payments']
+      },
+      {
+        id: 3,
+        name: 'Google Analytics',
+        developer: 'Google LLC',
+        description: 'Track user behavior, conversions, and delivery performance with powerful analytics.',
+        category: 'analytics',
+        icon: 'bi-bar-chart-fill',
+        iconBg: '#f9ab00',
+        rating: 4.8,
+        reviews: 15000,
+        price: 'Free',
+        installed: false,
+        features: ['Real-time Analytics', 'Conversion Tracking', 'Custom Reports', 'Audience Insights', 'Event Tracking']
+      },
+      {
+        id: 4,
+        name: 'Mixpanel',
+        developer: 'Mixpanel Inc.',
+        description: 'Product analytics that helps you understand user journeys and optimize delivery flows.',
+        category: 'analytics',
+        icon: 'bi-pie-chart-fill',
+        iconBg: '#7856ff',
+        rating: 4.6,
+        reviews: 3400,
+        price: '$25/mo',
+        installed: false,
+        features: ['Funnel Analysis', 'Retention Reports', 'A/B Testing', 'User Segmentation', 'Predictive Analytics']
+      },
+      {
+        id: 5,
+        name: 'Mailchimp',
+        developer: 'Intuit Mailchimp',
+        description: 'Automated email campaigns to keep customers engaged with delivery updates and promotions.',
+        category: 'marketing',
+        icon: 'bi-envelope-fill',
+        iconBg: '#ffe01b',
+        rating: 4.5,
+        reviews: 9800,
+        price: 'Free',
+        installed: false,
+        features: ['Email Automation', 'Customer Journeys', 'A/B Testing', 'Analytics', 'Templates']
+      },
+      {
+        id: 6,
+        name: 'Twilio SMS',
+        developer: 'Twilio Inc.',
+        description: 'Send SMS notifications for delivery updates, OTPs, and customer communication.',
+        category: 'communication',
+        icon: 'bi-chat-dots-fill',
+        iconBg: '#f22f46',
+        rating: 4.8,
+        reviews: 7600,
+        price: 'Pay per use',
+        installed: false,
+        features: ['SMS Notifications', 'Two-Way Messaging', 'Delivery Alerts', 'OTP Verification', 'Global Coverage']
+      },
+      {
+        id: 7,
+        name: 'Slack',
+        developer: 'Salesforce',
+        description: 'Get real-time delivery alerts and team notifications directly in your Slack workspace.',
+        category: 'communication',
+        icon: 'bi-slack',
+        iconBg: '#4a154b',
+        rating: 4.7,
+        reviews: 11200,
+        price: 'Free',
+        installed: false,
+        features: ['Real-time Alerts', 'Channel Integration', 'Custom Notifications', 'Team Collaboration']
+      },
+      {
+        id: 8,
+        name: 'Google Maps Platform',
+        developer: 'Google LLC',
+        description: 'Enhanced mapping, route optimization, and geocoding for accurate deliveries.',
+        category: 'shipping',
+        icon: 'bi-geo-alt-fill',
+        iconBg: '#4285f4',
+        rating: 4.9,
+        reviews: 18500,
+        price: 'Pay per use',
+        installed: true,
+        features: ['Route Optimization', 'Real-time Traffic', 'Geocoding', 'Distance Matrix', 'Street View']
+      },
+      {
+        id: 9,
+        name: 'Shippo',
+        developer: 'Shippo',
+        description: 'Multi-carrier shipping with discounted rates and automated label generation.',
+        category: 'shipping',
+        icon: 'bi-box-seam-fill',
+        iconBg: '#108ee9',
+        rating: 4.6,
+        reviews: 4200,
+        price: 'Free',
+        installed: false,
+        features: ['Multi-Carrier Rates', 'Label Printing', 'Tracking', 'Returns', 'Address Validation']
+      },
+      {
+        id: 10,
+        name: 'Zapier',
+        developer: 'Zapier Inc.',
+        description: 'Connect StreetDrop to 5000+ apps with automated workflows and triggers.',
+        category: 'productivity',
+        icon: 'bi-lightning-fill',
+        iconBg: '#ff4a00',
+        rating: 4.7,
+        reviews: 8900,
+        price: 'Free',
+        installed: false,
+        features: ['5000+ App Connections', 'Automated Workflows', 'Custom Triggers', 'Multi-step Zaps']
+      },
+      {
+        id: 11,
+        name: 'QuickBooks',
+        developer: 'Intuit',
+        description: 'Sync delivery revenue, expenses, and invoices with your accounting software.',
+        category: 'productivity',
+        icon: 'bi-journal-text',
+        iconBg: '#2ca01c',
+        rating: 4.5,
+        reviews: 6700,
+        price: '$15/mo',
+        installed: false,
+        features: ['Invoice Sync', 'Expense Tracking', 'Revenue Reports', 'Tax Preparation', 'Bank Connections']
+      },
+      {
+        id: 12,
+        name: 'HubSpot CRM',
+        developer: 'HubSpot',
+        description: 'Manage customer relationships and track merchant interactions in one place.',
+        category: 'marketing',
+        icon: 'bi-person-lines-fill',
+        iconBg: '#ff7a59',
+        rating: 4.6,
+        reviews: 5400,
+        price: 'Free',
+        installed: false,
+        features: ['Contact Management', 'Deal Pipeline', 'Email Tracking', 'Meeting Scheduler', 'Reports']
+      }
+    ];
+
+    let installedApps = apps.filter(a => a.installed).map(a => a.id);
+    let selectedCategory = 'all';
+
+    function renderApps() {
+      const grid = document.getElementById('appGrid');
+      const search = document.getElementById('searchInput').value.toLowerCase();
+      
+      const filtered = apps.filter(app => {
+        const matchesCategory = selectedCategory === 'all' || app.category === selectedCategory;
+        const matchesSearch = app.name.toLowerCase().includes(search) || 
+                             app.description.toLowerCase().includes(search) ||
+                             app.developer.toLowerCase().includes(search);
+        return matchesCategory && matchesSearch;
+      });
+
+      grid.innerHTML = filtered.map(app => `
+        <div class="col-md-4 col-lg-3">
+          <div class="app-card d-flex flex-column" onclick="showAppDetails(${app.id})">
+            <div class="app-icon" style="background: ${app.iconBg}; color: #fff;">
+              <i class="bi ${app.icon}"></i>
+            </div>
+            <div class="app-title">${app.name}</div>
+            <div class="app-developer">${app.developer}</div>
+            <div class="app-description">${app.description}</div>
+            <div class="app-meta">
+              <div>
+                <span class="app-rating"><i class="bi bi-star-fill"></i> ${app.rating}</span>
+                <span class="text-muted ms-2">(${app.reviews.toLocaleString()})</span>
+              </div>
+              <span class="app-price ${app.price === 'Free' ? 'free' : ''}">${app.price}</span>
+            </div>
+            <div class="mt-3">
+              ${installedApps.includes(app.id) 
+                ? '<button class="btn btn-installed w-100"><i class="bi bi-check-circle-fill me-1"></i> Installed</button>'
+                : '<button class="btn btn-install w-100">Install</button>'}
+            </div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function showAppDetails(appId) {
+      const app = apps.find(a => a.id === appId);
+      if (!app) return;
+
+      const isInstalled = installedApps.includes(app.id);
+      
+      document.getElementById('modalContent').innerHTML = `
+        <div class="d-flex align-items-start gap-4 mb-4">
+          <div class="modal-app-icon" style="background: ${app.iconBg}; color: #fff;">
+            <i class="bi ${app.icon}"></i>
+          </div>
+          <div class="flex-grow-1">
+            <h3 class="mb-1">${app.name}</h3>
+            <p class="text-muted mb-2">${app.developer}</p>
+            <div class="d-flex align-items-center gap-3">
+              <span class="app-rating"><i class="bi bi-star-fill"></i> ${app.rating}</span>
+              <span class="text-muted">${app.reviews.toLocaleString()} reviews</span>
+              <span class="badge-category">${app.category}</span>
+            </div>
+          </div>
+          <div>
+            <div class="app-price mb-2 text-end" style="font-size: 1.25rem;">${app.price}</div>
+            ${isInstalled 
+              ? `<button class="btn btn-installed" onclick="uninstallApp(${app.id})"><i class="bi bi-check-circle-fill me-1"></i> Installed</button>`
+              : `<button class="btn btn-install" onclick="installApp(${app.id})"><i class="bi bi-download me-1"></i> Install</button>`}
+          </div>
+        </div>
+        
+        <p class="lead">${app.description}</p>
+        
+        <h5 class="mt-4 mb-3">Features</h5>
+        <ul class="feature-list">
+          ${app.features.map(f => `<li><i class="bi bi-check-circle-fill"></i> ${f}</li>`).join('')}
+        </ul>
+        
+        <h5 class="mt-4 mb-3">Integration Details</h5>
+        <div class="row">
+          <div class="col-md-6">
+            <p><strong>Category:</strong> ${app.category.charAt(0).toUpperCase() + app.category.slice(1)}</p>
+            <p><strong>Developer:</strong> ${app.developer}</p>
+          </div>
+          <div class="col-md-6">
+            <p><strong>Rating:</strong> ${app.rating}/5.0</p>
+            <p><strong>Reviews:</strong> ${app.reviews.toLocaleString()}</p>
+          </div>
+        </div>
+      `;
+
+      new bootstrap.Modal(document.getElementById('appModal')).show();
+    }
+
+    function installApp(appId) {
+      if (!installedApps.includes(appId)) {
+        installedApps.push(appId);
+        showAppDetails(appId);
+        renderApps();
+      }
+    }
+
+    function uninstallApp(appId) {
+      installedApps = installedApps.filter(id => id !== appId);
+      showAppDetails(appId);
+      renderApps();
+    }
+
+    document.querySelectorAll('.category-pill').forEach(pill => {
+      pill.addEventListener('click', () => {
+        document.querySelectorAll('.category-pill').forEach(p => p.classList.remove('active'));
+        pill.classList.add('active');
+        selectedCategory = pill.dataset.category;
+        renderApps();
+      });
+    });
+
+    document.getElementById('searchInput').addEventListener('input', renderApps);
+
+    renderApps();
+  </script>
+</body>
+</html>
