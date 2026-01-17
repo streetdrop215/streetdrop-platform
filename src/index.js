@@ -269,6 +269,68 @@ function calculateDeliveryFee(distanceKm) {
   return baseFee + (distanceKm * perKmRate);
 }
 
+function calculateDistance(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+            Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+            Math.sin(dLon/2) * Math.sin(dLon/2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+  return R * c;
+}
+
+async function findNearestDriver(pickupLat, pickupLng, vehicleTypes = null) {
+  try {
+    const locationsResult = await pool.query(`
+      SELECT DISTINCT ON (gl.driver_id) 
+        gl.driver_id, gl.latitude, gl.longitude,
+        d.name, d.vehicle_type, d.status, d.rating
+      FROM gps_locations gl
+      JOIN drivers d ON gl.driver_id = d.id
+      WHERE d.status = 'active'
+      ORDER BY gl.driver_id, gl.recorded_at DESC
+    `);
+    
+    if (locationsResult.rows.length === 0) return null;
+    
+    let drivers = locationsResult.rows;
+    if (vehicleTypes) {
+      drivers = drivers.filter(d => vehicleTypes.includes(d.vehicle_type));
+    }
+    
+    let nearest = null;
+    let minDistance = Infinity;
+    
+    for (const driver of drivers) {
+      const distance = calculateDistance(
+        pickupLat, pickupLng,
+        parseFloat(driver.latitude), parseFloat(driver.longitude)
+      );
+      if (distance < minDistance) {
+        minDistance = distance;
+        nearest = { ...driver, distance: distance.toFixed(2) };
+      }
+    }
+    
+    return nearest;
+  } catch (err) {
+    console.error('Error finding nearest driver:', err);
+    return null;
+  }
+}
+
+async function createNotification(userId, userType, title, message, deliveryId = null) {
+  try {
+    await pool.query(
+      'INSERT INTO notifications (recipient_id, recipient_type, title, message, delivery_id) VALUES ($1, $2, $3, $4, $5)',
+      [userId, userType, title, message, deliveryId]
+    );
+  } catch (err) {
+    console.error('Error creating notification:', err);
+  }
+}
+
 wss.on('connection', (ws) => {
   const clientId = uuidv4();
   ws.clientId = clientId;
@@ -736,6 +798,60 @@ app.get('/api/locations/latest', async (req, res) => {
       ORDER BY driver_id, recorded_at DESC
     `);
     res.json(result.rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/drivers/nearest', async (req, res) => {
+  try {
+    const { lat, lng, vehicle_types } = req.query;
+    if (!lat || !lng) {
+      return res.status(400).json({ error: 'Latitude and longitude required' });
+    }
+    const vehicleTypesArr = vehicle_types ? vehicle_types.split(',') : null;
+    const nearest = await findNearestDriver(parseFloat(lat), parseFloat(lng), vehicleTypesArr);
+    if (!nearest) {
+      return res.status(404).json({ error: 'No available drivers found' });
+    }
+    res.json(nearest);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/notifications', authenticateToken, async (req, res) => {
+  try {
+    const { userId, userType } = req.user;
+    const result = await pool.query(
+      'SELECT * FROM notifications WHERE recipient_id = $1 AND recipient_type = $2 ORDER BY created_at DESC LIMIT 50',
+      [userId, userType]
+    );
+    res.json(result.rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.patch('/api/notifications/:id/read', authenticateToken, async (req, res) => {
+  try {
+    const result = await pool.query(
+      'UPDATE notifications SET is_read = true WHERE id = $1 AND recipient_id = $2 RETURNING *',
+      [req.params.id, req.user.userId]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Notification not found' });
+    }
+    res.json(result.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/notifications/:id', authenticateToken, async (req, res) => {
+  try {
+    await pool.query('DELETE FROM notifications WHERE id = $1 AND recipient_id = $2', [req.params.id, req.user.userId]);
+    res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

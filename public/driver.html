@@ -59,17 +59,89 @@
     <div class="logo">StreetDrop Driver</div>
     <nav class="nav">
       <a href="/">Home</a>
-      <a href="/admin">Admin Portal</a>
-      <a href="/driver" class="active">Driver Portal</a>
+      <a href="/merchant">Merchant</a>
+      <a href="/customer">Customer</a>
+      <a href="/driver" class="active">Driver</a>
+      <a href="/dropper">Dropper</a>
+      <a href="/track">Track</a>
     </nav>
   </header>
 
   <div class="container">
-    <div class="driver-select">
-      <h3>Select Your Profile</h3>
-      <select id="driver-select">
-        <option value="">-- Select Driver --</option>
-      </select>
+    <div class="driver-select" id="auth-section">
+      <h3>Driver Account</h3>
+      <div id="login-form-container">
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1rem;">
+          <div>
+            <label style="display: block; color: #94a3b8; font-size: 0.875rem; margin-bottom: 0.25rem;">Email</label>
+            <input type="email" id="login-email" placeholder="Your email" style="width: 100%; padding: 0.75rem; background: #0f172a; border: 1px solid #334155; border-radius: 0.5rem; color: #e2e8f0;">
+          </div>
+          <div>
+            <label style="display: block; color: #94a3b8; font-size: 0.875rem; margin-bottom: 0.25rem;">Password</label>
+            <input type="password" id="login-password" placeholder="Password" style="width: 100%; padding: 0.75rem; background: #0f172a; border: 1px solid #334155; border-radius: 0.5rem; color: #e2e8f0;">
+          </div>
+        </div>
+        <div style="display: flex; gap: 1rem;">
+          <button class="btn" onclick="loginDriver()">Login</button>
+          <button class="btn" style="background: #334155; color: #e2e8f0;" onclick="showRegisterModal()">Register as Driver</button>
+        </div>
+        <p id="login-error" style="color: #ef4444; font-size: 0.875rem; margin-top: 0.5rem; display: none;"></p>
+      </div>
+      <div id="logged-in-container" style="display: none;">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <div>
+            <p style="color: #22d3ee; font-weight: 600; font-size: 1.1rem;" id="driver-name"></p>
+            <p style="color: #64748b; font-size: 0.875rem;" id="driver-info"></p>
+          </div>
+          <button class="btn" style="background: #334155; color: #e2e8f0;" onclick="logout()">Logout</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal" id="register-modal" style="display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.8); justify-content: center; align-items: center; z-index: 1000;">
+      <div style="background: #1e293b; padding: 2rem; border-radius: 1rem; width: 100%; max-width: 500px; border: 1px solid #334155;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+          <h3 style="color: #e2e8f0;">Register as Driver</h3>
+          <button onclick="closeModal('register-modal')" style="background: none; border: none; color: #94a3b8; font-size: 1.5rem; cursor: pointer;">&times;</button>
+        </div>
+        <form id="register-form">
+          <div style="margin-bottom: 1rem;">
+            <label style="display: block; color: #94a3b8; font-size: 0.875rem; margin-bottom: 0.25rem;">Full Name</label>
+            <input type="text" name="name" required style="width: 100%; padding: 0.75rem; background: #0f172a; border: 1px solid #334155; border-radius: 0.5rem; color: #e2e8f0;">
+          </div>
+          <div style="margin-bottom: 1rem;">
+            <label style="display: block; color: #94a3b8; font-size: 0.875rem; margin-bottom: 0.25rem;">Email</label>
+            <input type="email" name="email" required style="width: 100%; padding: 0.75rem; background: #0f172a; border: 1px solid #334155; border-radius: 0.5rem; color: #e2e8f0;">
+          </div>
+          <div style="margin-bottom: 1rem;">
+            <label style="display: block; color: #94a3b8; font-size: 0.875rem; margin-bottom: 0.25rem;">Password</label>
+            <input type="password" name="password" minlength="6" required style="width: 100%; padding: 0.75rem; background: #0f172a; border: 1px solid #334155; border-radius: 0.5rem; color: #e2e8f0;">
+          </div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1rem;">
+            <div>
+              <label style="display: block; color: #94a3b8; font-size: 0.875rem; margin-bottom: 0.25rem;">Phone</label>
+              <input type="tel" name="phone" style="width: 100%; padding: 0.75rem; background: #0f172a; border: 1px solid #334155; border-radius: 0.5rem; color: #e2e8f0;">
+            </div>
+            <div>
+              <label style="display: block; color: #94a3b8; font-size: 0.875rem; margin-bottom: 0.25rem;">Vehicle Type</label>
+              <select name="vehicle_type" style="width: 100%; padding: 0.75rem; background: #0f172a; border: 1px solid #334155; border-radius: 0.5rem; color: #e2e8f0;">
+                <option value="car">Car</option>
+                <option value="motorcycle">Motorcycle</option>
+                <option value="bicycle">Bicycle</option>
+                <option value="van">Van</option>
+                <option value="suv">SUV</option>
+                <option value="truck">Truck</option>
+              </select>
+            </div>
+          </div>
+          <div style="margin-bottom: 1rem;">
+            <label style="display: block; color: #94a3b8; font-size: 0.875rem; margin-bottom: 0.25rem;">License Plate</label>
+            <input type="text" name="license_plate" style="width: 100%; padding: 0.75rem; background: #0f172a; border: 1px solid #334155; border-radius: 0.5rem; color: #e2e8f0;">
+          </div>
+          <p id="register-error" style="color: #ef4444; font-size: 0.875rem; margin-bottom: 0.5rem; display: none;"></p>
+          <button type="submit" class="btn" style="width: 100%;">Register</button>
+        </form>
+      </div>
     </div>
 
     <div class="status-panel" id="status-panel" style="display: none;">
@@ -121,6 +193,8 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
     let selectedDriverId = null;
+    let currentDriver = null;
+    let authToken = localStorage.getItem('streetdrop_driver_token');
     let gpsWatchId = null;
     let map = null;
     let marker = null;
@@ -134,31 +208,125 @@
       ws.onclose = () => setTimeout(connectWebSocket, 3000);
     }
 
-    async function loadDrivers() {
+    async function loginDriver() {
+      const email = document.getElementById('login-email').value;
+      const password = document.getElementById('login-password').value;
+      const errorEl = document.getElementById('login-error');
+      errorEl.style.display = 'none';
+      
+      if (!email || !password) {
+        errorEl.textContent = 'Please enter email and password';
+        errorEl.style.display = 'block';
+        return;
+      }
+      
       try {
-        const res = await fetch('/api/drivers');
-        const drivers = await res.json();
-        const select = document.getElementById('driver-select');
-        select.innerHTML = '<option value="">-- Select Driver --</option>' +
-          drivers.map(d => `<option value="${d.id}">${d.name}</option>`).join('');
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password, userType: 'driver' })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          errorEl.textContent = data.error || 'Login failed';
+          errorEl.style.display = 'block';
+          return;
+        }
+        authToken = data.token;
+        currentDriver = data.user;
+        selectedDriverId = data.user.id;
+        localStorage.setItem('streetdrop_driver_token', authToken);
+        showLoggedIn();
       } catch (err) {
-        console.error('Failed to load drivers:', err);
+        errorEl.textContent = 'Connection error. Please try again.';
+        errorEl.style.display = 'block';
       }
     }
 
-    document.getElementById('driver-select').addEventListener('change', (e) => {
-      selectedDriverId = e.target.value;
-      if (selectedDriverId) {
-        document.getElementById('status-panel').style.display = 'block';
-        document.getElementById('gps-panel').style.display = 'block';
-        document.getElementById('deliveries-panel').style.display = 'block';
-        initMap();
-        loadDeliveries();
-        loadDriverStatus();
-      } else {
-        document.getElementById('status-panel').style.display = 'none';
-        document.getElementById('gps-panel').style.display = 'none';
-        document.getElementById('deliveries-panel').style.display = 'none';
+    function showLoggedIn() {
+      document.getElementById('login-form-container').style.display = 'none';
+      document.getElementById('logged-in-container').style.display = 'block';
+      document.getElementById('driver-name').textContent = currentDriver.name;
+      document.getElementById('driver-info').textContent = `${currentDriver.vehicle_type || 'Driver'} | ${currentDriver.status || 'offline'}`;
+      document.getElementById('status-panel').style.display = 'block';
+      document.getElementById('gps-panel').style.display = 'block';
+      document.getElementById('deliveries-panel').style.display = 'block';
+      initMap();
+      loadDeliveries();
+      loadDriverStatus();
+    }
+
+    function logout() {
+      localStorage.removeItem('streetdrop_driver_token');
+      authToken = null;
+      currentDriver = null;
+      selectedDriverId = null;
+      stopGpsTracking();
+      document.getElementById('login-form-container').style.display = 'block';
+      document.getElementById('logged-in-container').style.display = 'none';
+      document.getElementById('status-panel').style.display = 'none';
+      document.getElementById('gps-panel').style.display = 'none';
+      document.getElementById('deliveries-panel').style.display = 'none';
+      document.getElementById('login-email').value = '';
+      document.getElementById('login-password').value = '';
+    }
+
+    async function checkExistingSession() {
+      if (!authToken) return;
+      try {
+        const res = await fetch('/api/auth/me', {
+          headers: { 'Authorization': `Bearer ${authToken}` }
+        });
+        if (res.ok) {
+          const data = await res.json();
+          currentDriver = data.user;
+          selectedDriverId = data.user.id;
+          showLoggedIn();
+        } else {
+          logout();
+        }
+      } catch (err) {
+        logout();
+      }
+    }
+
+    function showRegisterModal() {
+      document.getElementById('register-modal').style.display = 'flex';
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).style.display = 'none';
+    }
+
+    document.getElementById('register-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const formData = new FormData(e.target);
+      const data = Object.fromEntries(formData);
+      const errorEl = document.getElementById('register-error');
+      errorEl.style.display = 'none';
+      
+      try {
+        const res = await fetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...data, userType: 'driver' })
+        });
+        const result = await res.json();
+        if (!res.ok) {
+          errorEl.textContent = result.error || 'Registration failed';
+          errorEl.style.display = 'block';
+          return;
+        }
+        authToken = result.token;
+        currentDriver = result.user;
+        selectedDriverId = result.user.id;
+        localStorage.setItem('streetdrop_driver_token', authToken);
+        closeModal('register-modal');
+        e.target.reset();
+        showLoggedIn();
+      } catch (err) {
+        errorEl.textContent = 'Connection error. Please try again.';
+        errorEl.style.display = 'block';
       }
     });
 
@@ -328,7 +496,7 @@
     }
 
     connectWebSocket();
-    loadDrivers();
+    checkExistingSession();
   </script>
 </body>
 </html>

@@ -133,6 +133,7 @@ async function initDatabase() {
         created_at TIMESTAMP DEFAULT NOW()
       );
     `);
+    
 
     await client.query(`CREATE INDEX IF NOT EXISTS idx_gps_driver ON gps_locations(driver_id);`);
     await client.query(`CREATE INDEX IF NOT EXISTS idx_gps_time ON gps_locations(recorded_at DESC);`);

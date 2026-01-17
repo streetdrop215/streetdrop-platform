@@ -82,13 +82,33 @@
   </header>
 
   <div class="container">
-    <section class="dropper-select">
-      <h3>Dropper Login</h3>
-      <div class="select-row">
-        <select id="dropper-select">
-          <option value="">-- Select Your Profile --</option>
-        </select>
-        <button class="btn btn-secondary" onclick="showRegisterModal()">Become a Dropper</button>
+    <section class="dropper-select" id="auth-section">
+      <h3>Dropper Account</h3>
+      <div id="login-form-container">
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1rem;">
+          <div class="form-group">
+            <label>Email</label>
+            <input type="email" id="login-email" placeholder="Your email">
+          </div>
+          <div class="form-group">
+            <label>Password</label>
+            <input type="password" id="login-password" placeholder="Password">
+          </div>
+        </div>
+        <div style="display: flex; gap: 1rem;">
+          <button class="btn" onclick="loginDropper()">Login</button>
+          <button class="btn btn-secondary" onclick="showRegisterModal()">Become a Dropper</button>
+        </div>
+        <p id="login-error" style="color: #ef4444; font-size: 0.875rem; margin-top: 0.5rem; display: none;"></p>
+      </div>
+      <div id="logged-in-container" style="display: none;">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <div>
+            <p style="color: #a855f7; font-weight: 600; font-size: 1.1rem;" id="dropper-name"></p>
+            <p style="color: #64748b; font-size: 0.875rem;" id="dropper-info"></p>
+          </div>
+          <button class="btn btn-secondary" onclick="logout()">Logout</button>
+        </div>
       </div>
     </section>
 
@@ -192,6 +212,7 @@
   <script>
     let selectedDropperId = null;
     let selectedDropper = null;
+    let authToken = localStorage.getItem('streetdrop_dropper_token');
     let map = null;
     let myMarker = null;
     let watchId = null;
@@ -215,37 +236,94 @@
       }
     };
 
-    async function loadDroppers() {
+    async function loginDropper() {
+      const email = document.getElementById('login-email').value;
+      const password = document.getElementById('login-password').value;
+      const errorEl = document.getElementById('login-error');
+      errorEl.style.display = 'none';
+      
+      if (!email || !password) {
+        errorEl.textContent = 'Please enter email and password';
+        errorEl.style.display = 'block';
+        return;
+      }
+      
       try {
-        const res = await fetch('/api/drivers');
-        const drivers = await res.json();
-        const walkingDroppers = drivers.filter(d => 
-          ['walking', 'bicycle', 'scooter', 'skateboard'].includes(d.vehicle_type)
-        );
-        const select = document.getElementById('dropper-select');
-        select.innerHTML = '<option value="">-- Select Your Profile --</option>' +
-          walkingDroppers.map(d => `<option value="${d.id}">${d.name} (${d.vehicle_type})</option>`).join('');
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password, userType: 'driver' })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          errorEl.textContent = data.error || 'Login failed';
+          errorEl.style.display = 'block';
+          return;
+        }
+        if (!['walking', 'bicycle', 'scooter', 'skateboard'].includes(data.user.vehicle_type)) {
+          errorEl.textContent = 'This account is for vehicle drivers. Use the Driver Portal instead.';
+          errorEl.style.display = 'block';
+          return;
+        }
+        authToken = data.token;
+        selectedDropper = data.user;
+        selectedDropperId = data.user.id;
+        localStorage.setItem('streetdrop_dropper_token', authToken);
+        showLoggedIn();
       } catch (err) {
-        console.error('Failed to load droppers:', err);
+        errorEl.textContent = 'Connection error. Please try again.';
+        errorEl.style.display = 'block';
       }
     }
 
-    document.getElementById('dropper-select').addEventListener('change', async (e) => {
-      selectedDropperId = e.target.value;
-      if (selectedDropperId) {
-        const res = await fetch(`/api/drivers/${selectedDropperId}`);
-        selectedDropper = await res.json();
-        document.getElementById('dashboard').classList.add('active');
-        initMap();
-        loadStats();
-        loadActiveDrops();
-        loadAvailableDrops();
-        startGPSTracking();
-      } else {
-        document.getElementById('dashboard').classList.remove('active');
-        stopGPSTracking();
+    function showLoggedIn() {
+      document.getElementById('login-form-container').style.display = 'none';
+      document.getElementById('logged-in-container').style.display = 'block';
+      document.getElementById('dropper-name').textContent = selectedDropper.name;
+      document.getElementById('dropper-info').textContent = `${selectedDropper.vehicle_type} | ${selectedDropper.status || 'offline'}`;
+      document.getElementById('dashboard').classList.add('active');
+      initMap();
+      loadStats();
+      loadActiveDrops();
+      loadAvailableDrops();
+      startGPSTracking();
+    }
+
+    function logout() {
+      localStorage.removeItem('streetdrop_dropper_token');
+      authToken = null;
+      selectedDropper = null;
+      selectedDropperId = null;
+      stopGPSTracking();
+      document.getElementById('login-form-container').style.display = 'block';
+      document.getElementById('logged-in-container').style.display = 'none';
+      document.getElementById('dashboard').classList.remove('active');
+      document.getElementById('login-email').value = '';
+      document.getElementById('login-password').value = '';
+    }
+
+    async function checkExistingSession() {
+      if (!authToken) return;
+      try {
+        const res = await fetch('/api/auth/me', {
+          headers: { 'Authorization': `Bearer ${authToken}` }
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (['walking', 'bicycle', 'scooter', 'skateboard'].includes(data.user.vehicle_type)) {
+            selectedDropper = data.user;
+            selectedDropperId = data.user.id;
+            showLoggedIn();
+          } else {
+            logout();
+          }
+        } else {
+          logout();
+        }
+      } catch (err) {
+        logout();
       }
-    });
+    }
 
     function initMap() {
       if (!map) {
@@ -498,17 +576,20 @@
           alert(result.error || 'Registration failed');
           return;
         }
+        authToken = result.token;
+        selectedDropper = result.user;
+        selectedDropperId = result.user.id;
+        localStorage.setItem('streetdrop_dropper_token', authToken);
         closeModal('register-modal');
         e.target.reset();
-        loadDroppers();
-        alert('Welcome! You are now registered as a Dropper. Select your profile to start.');
+        showLoggedIn();
       } catch (err) {
         console.error('Registration error:', err);
         alert('Failed to register. Please try again.');
       }
     });
 
-    loadDroppers();
+    checkExistingSession();
   </script>
 </body>
 </html>

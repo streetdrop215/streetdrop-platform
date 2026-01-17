@@ -73,10 +73,11 @@
     <div class="logo">StreetDrop Customer</div>
     <nav class="nav">
       <a href="/">Home</a>
-      <a href="/admin">Admin</a>
       <a href="/merchant">Merchant</a>
       <a href="/customer" class="active">Customer</a>
       <a href="/driver">Driver</a>
+      <a href="/dropper">Dropper</a>
+      <a href="/track">Track</a>
     </nav>
   </header>
 
@@ -94,13 +95,31 @@
       </div>
     </section>
 
-    <section class="customer-select">
-      <h3>Your Profile</h3>
-      <div class="select-row">
-        <select id="customer-select">
-          <option value="">-- Select Your Profile --</option>
-        </select>
-        <button class="btn btn-secondary" onclick="showRegisterModal()">New Customer</button>
+    <section class="customer-select" id="auth-section">
+      <h3>Your Account</h3>
+      <div id="login-form-container">
+        <div class="form-group">
+          <label>Email</label>
+          <input type="email" id="login-email" placeholder="Enter your email">
+        </div>
+        <div class="form-group">
+          <label>Password</label>
+          <input type="password" id="login-password" placeholder="Enter your password">
+        </div>
+        <div class="select-row" style="margin-top: 1rem;">
+          <button class="btn" onclick="loginCustomer()">Login</button>
+          <button class="btn btn-secondary" onclick="showRegisterModal()">Create Account</button>
+        </div>
+        <p id="login-error" style="color: #ef4444; font-size: 0.875rem; margin-top: 0.5rem; display: none;"></p>
+      </div>
+      <div id="logged-in-container" style="display: none;">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <div>
+            <p style="color: #22d3ee; font-weight: 600;" id="welcome-name">Welcome!</p>
+            <p style="color: #64748b; font-size: 0.875rem;" id="user-email"></p>
+          </div>
+          <button class="btn btn-secondary" onclick="logout()">Logout</button>
+        </div>
       </div>
     </section>
 
@@ -128,6 +147,10 @@
           <input type="email" name="email" required>
         </div>
         <div class="form-group">
+          <label>Password</label>
+          <input type="password" name="password" minlength="6" required>
+        </div>
+        <div class="form-group">
           <label>Phone</label>
           <input type="tel" name="phone">
         </div>
@@ -135,6 +158,7 @@
           <label>Address</label>
           <input type="text" name="address">
         </div>
+        <p id="register-error" style="color: #ef4444; font-size: 0.875rem; margin-bottom: 0.5rem; display: none;"></p>
         <button type="submit" class="btn" style="width: 100%;">Create Account</button>
       </form>
     </div>
@@ -143,6 +167,8 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
     let selectedCustomerId = null;
+    let authToken = localStorage.getItem('streetdrop_customer_token');
+    let currentUser = null;
     let deliveries = [];
     let trackingMap = null;
 
@@ -170,27 +196,81 @@
       }
     };
 
-    async function loadCustomers() {
+    async function loginCustomer() {
+      const email = document.getElementById('login-email').value;
+      const password = document.getElementById('login-password').value;
+      const errorEl = document.getElementById('login-error');
+      errorEl.style.display = 'none';
+      
+      if (!email || !password) {
+        errorEl.textContent = 'Please enter email and password';
+        errorEl.style.display = 'block';
+        return;
+      }
+      
       try {
-        const res = await fetch('/api/customers');
-        const customers = await res.json();
-        const select = document.getElementById('customer-select');
-        select.innerHTML = '<option value="">-- Select Your Profile --</option>' +
-          customers.map(c => `<option value="${c.id}">${c.name} (${c.email})</option>`).join('');
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password, userType: 'customer' })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          errorEl.textContent = data.error || 'Login failed';
+          errorEl.style.display = 'block';
+          return;
+        }
+        authToken = data.token;
+        currentUser = data.user;
+        selectedCustomerId = data.user.id;
+        localStorage.setItem('streetdrop_customer_token', authToken);
+        showLoggedIn();
+        loadDeliveries();
       } catch (err) {
-        console.error('Failed to load customers:', err);
+        errorEl.textContent = 'Connection error. Please try again.';
+        errorEl.style.display = 'block';
       }
     }
 
-    document.getElementById('customer-select').addEventListener('change', (e) => {
-      selectedCustomerId = e.target.value;
-      if (selectedCustomerId) {
-        document.getElementById('deliveries-section').style.display = 'block';
-        loadDeliveries();
-      } else {
-        document.getElementById('deliveries-section').style.display = 'none';
+    function showLoggedIn() {
+      document.getElementById('login-form-container').style.display = 'none';
+      document.getElementById('logged-in-container').style.display = 'block';
+      document.getElementById('welcome-name').textContent = `Welcome, ${currentUser.name}!`;
+      document.getElementById('user-email').textContent = currentUser.email;
+      document.getElementById('deliveries-section').style.display = 'block';
+    }
+
+    function logout() {
+      localStorage.removeItem('streetdrop_customer_token');
+      authToken = null;
+      currentUser = null;
+      selectedCustomerId = null;
+      document.getElementById('login-form-container').style.display = 'block';
+      document.getElementById('logged-in-container').style.display = 'none';
+      document.getElementById('deliveries-section').style.display = 'none';
+      document.getElementById('login-email').value = '';
+      document.getElementById('login-password').value = '';
+    }
+
+    async function checkExistingSession() {
+      if (!authToken) return;
+      try {
+        const res = await fetch('/api/auth/me', {
+          headers: { 'Authorization': `Bearer ${authToken}` }
+        });
+        if (res.ok) {
+          const data = await res.json();
+          currentUser = data.user;
+          selectedCustomerId = data.user.id;
+          showLoggedIn();
+          loadDeliveries();
+        } else {
+          logout();
+        }
+      } catch (err) {
+        logout();
       }
-    });
+    }
 
     async function loadDeliveries() {
       if (!selectedCustomerId) return;
@@ -413,21 +493,36 @@
       e.preventDefault();
       const formData = new FormData(e.target);
       const data = Object.fromEntries(formData);
+      const errorEl = document.getElementById('register-error');
+      errorEl.style.display = 'none';
+      
       try {
-        await fetch('/api/customers', {
+        const res = await fetch('/api/auth/register', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(data)
+          body: JSON.stringify({ ...data, userType: 'customer' })
         });
+        const result = await res.json();
+        if (!res.ok) {
+          errorEl.textContent = result.error || 'Registration failed';
+          errorEl.style.display = 'block';
+          return;
+        }
+        authToken = result.token;
+        currentUser = result.user;
+        selectedCustomerId = result.user.id;
+        localStorage.setItem('streetdrop_customer_token', authToken);
         closeModal('register-modal');
         e.target.reset();
-        loadCustomers();
+        showLoggedIn();
+        loadDeliveries();
       } catch (err) {
-        console.error('Failed to register:', err);
+        errorEl.textContent = 'Connection error. Please try again.';
+        errorEl.style.display = 'block';
       }
     });
 
-    loadCustomers();
+    checkExistingSession();
   </script>
 </body>
 </html>
