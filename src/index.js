@@ -33,6 +33,10 @@ function calculateDeliveryFee(distanceKm) {
 
 wss.on('connection', (ws) => {
   const clientId = uuidv4();
+  ws.clientId = clientId;
+  ws.isAdmin = false;
+  ws.trackingCode = null;
+  ws.subscribedDriverId = null;
   connectedClients.set(clientId, ws);
   console.log(`Client connected: ${clientId}`);
 
@@ -41,8 +45,13 @@ wss.on('connection', (ws) => {
       const message = JSON.parse(data);
       
       if (message.type === 'gps_update') {
-        if (!message.driverId || !message.latitude || !message.longitude) {
+        if (!message.driverId || message.latitude == null || message.longitude == null) {
           console.warn('Invalid GPS update: missing required fields');
+          return;
+        }
+
+        if (message.latitude < -90 || message.latitude > 90 || message.longitude < -180 || message.longitude > 180) {
+          console.warn('Invalid GPS update: coordinates out of bounds');
           return;
         }
 
@@ -62,7 +71,7 @@ wss.on('connection', (ws) => {
           [message.driverId]
         );
 
-        broadcastToClients({
+        broadcastDriverLocation({
           type: 'driver_location',
           driverId: message.driverId,
           latitude: message.latitude,
@@ -75,6 +84,18 @@ wss.on('connection', (ws) => {
 
       if (message.type === 'subscribe_tracking') {
         ws.trackingCode = message.trackingCode;
+        const delivery = await pool.query('SELECT driver_id FROM deliveries WHERE tracking_code = $1', [message.trackingCode]);
+        if (delivery.rows.length > 0 && delivery.rows[0].driver_id) {
+          ws.subscribedDriverId = delivery.rows[0].driver_id;
+        }
+      }
+
+      if (message.type === 'subscribe_admin') {
+        ws.isAdmin = true;
+      }
+
+      if (message.type === 'subscribe_driver') {
+        ws.subscribedDriverId = message.driverId;
       }
     } catch (err) {
       console.error('WebSocket message error:', err);
@@ -87,7 +108,27 @@ wss.on('connection', (ws) => {
   });
 });
 
-function broadcastToClients(message) {
+function broadcastDriverLocation(message) {
+  const data = JSON.stringify(message);
+  connectedClients.forEach((client) => {
+    if (client.readyState === WebSocket.OPEN) {
+      if (client.isAdmin || client.subscribedDriverId === message.driverId) {
+        client.send(data);
+      }
+    }
+  });
+}
+
+function broadcastToAdmins(message) {
+  const data = JSON.stringify(message);
+  connectedClients.forEach((client) => {
+    if (client.readyState === WebSocket.OPEN && client.isAdmin) {
+      client.send(data);
+    }
+  });
+}
+
+function broadcastToAll(message) {
   const data = JSON.stringify(message);
   connectedClients.forEach((client) => {
     if (client.readyState === WebSocket.OPEN) {

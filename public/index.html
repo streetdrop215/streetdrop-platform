@@ -73,7 +73,7 @@
   </section>
 
   <section class="map-section">
-    <h2>Live Driver Locations</h2>
+    <h2>Active Driver Locations</h2>
     <div id="map"></div>
   </section>
 
@@ -109,23 +109,14 @@
 
     const driverMarkers = {};
 
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
-
-    ws.onmessage = (event) => {
-      const data = JSON.parse(event.data);
-      if (data.type === 'driver_location') {
-        updateDriverMarker(data);
-      }
-    };
 
     function updateDriverMarker(data) {
-      if (driverMarkers[data.driverId]) {
-        driverMarkers[data.driverId].setLatLng([data.latitude, data.longitude]);
+      if (driverMarkers[data.driver_id]) {
+        driverMarkers[data.driver_id].setLatLng([parseFloat(data.latitude), parseFloat(data.longitude)]);
       } else {
-        const marker = L.marker([data.latitude, data.longitude]).addTo(map);
-        marker.bindPopup(`Driver: ${data.driverId}`);
-        driverMarkers[data.driverId] = marker;
+        const marker = L.marker([parseFloat(data.latitude), parseFloat(data.longitude)]).addTo(map);
+        marker.bindPopup(`Driver: ${data.driver_name || 'Active'}`);
+        driverMarkers[data.driver_id] = marker;
       }
     }
 
@@ -148,9 +139,10 @@
         const locations = await res.json();
         locations.forEach(loc => {
           updateDriverMarker({
-            driverId: loc.driver_id,
-            latitude: parseFloat(loc.latitude),
-            longitude: parseFloat(loc.longitude)
+            driver_id: loc.driver_id,
+            driver_name: loc.driver_name,
+            latitude: loc.latitude,
+            longitude: loc.longitude
           });
         });
         if (locations.length > 0) {
