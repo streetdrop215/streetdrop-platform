@@ -170,6 +170,45 @@ The platform uses JWT-based authentication with bcrypt password hashing:
 - Optional auth uses `optionalAuth` middleware
 - Admin-only routes use `adminAuth` middleware
 
+## Security Features
+The platform implements comprehensive security hardening:
+
+### Headers & Middleware
+- **Helmet**: CSP, HSTS, XSS protection, X-Content-Type-Options, X-Frame-Options
+- **Trust Proxy**: Enabled for correct client IP detection behind reverse proxy
+
+### Rate Limiting
+- **General API**: 1000 requests per 15 minutes per IP
+- **Authentication**: 20 requests per 15 minutes per IP
+- **Admin Endpoints**: 10 requests per minute per IP
+
+### Login Throttling
+- **Attempt Limit**: 5 failed attempts triggers account lockout
+- **Lockout Duration**: 15 minutes
+- **Tracking**: In-memory Map with email as key
+
+### Input Validation
+- **Email**: RFC-compliant regex validation
+- **Password**: Minimum 8 characters
+- **Phone**: Optional format validation
+- **UUIDs**: Strict UUID v4 format validation
+- **Coordinates**: Latitude -90 to 90, Longitude -180 to 180
+- **Enums**: Status, vehicle type, business type validation
+- **Ratings**: 1-5 range validation
+- **Sanitization**: HTML/script tag stripping for all text inputs
+
+### WebSocket Security
+- **Authentication Required**: GPS updates require valid driver/dropper JWT
+- **Admin Subscriptions**: Require admin authentication
+- **Location Validation**: Coordinate bounds checking on GPS updates
+
+### Password Security
+- **Hashing**: bcrypt with 12 salt rounds
+- **No Exposure**: Explicit column lists in all SELECT/RETURNING statements
+
+### SQL Injection Prevention
+- All database queries use parameterized statements
+
 ## Recent Changes
 - 2026-01-17: Added proper login UI with password authentication to all portals
 - 2026-01-17: Added Dropper Portal for walking/bicycle deliveries

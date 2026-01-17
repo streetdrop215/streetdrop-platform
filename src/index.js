@@ -1052,6 +1052,15 @@ app.patch('/api/deliveries/:id/status', authenticateToken, async (req, res) => {
 app.patch('/api/deliveries/:id/assign', adminAuth, async (req, res) => {
   try {
     const { driver_id } = req.body;
+    
+    if (!validateUUID(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid delivery ID' });
+    }
+    
+    if (!driver_id || !validateUUID(driver_id)) {
+      return res.status(400).json({ error: 'Invalid driver ID' });
+    }
+    
     const result = await pool.query(
       'UPDATE deliveries SET driver_id = $1, updated_at = NOW() WHERE id = $2 RETURNING id, tracking_code, driver_id, status, updated_at',
       [driver_id, req.params.id]
@@ -1062,7 +1071,7 @@ app.patch('/api/deliveries/:id/assign', adminAuth, async (req, res) => {
     broadcastToClients({ type: 'delivery_status', deliveryId: req.params.id, status: 'assigned' });
     res.json(result.rows[0]);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Failed to assign driver' });
   }
 });
 
@@ -1155,6 +1164,10 @@ app.get('/api/notifications', authenticateToken, async (req, res) => {
 
 app.patch('/api/notifications/:id/read', authenticateToken, async (req, res) => {
   try {
+    if (!validateUUID(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid notification ID' });
+    }
+    
     const result = await pool.query(
       'UPDATE notifications SET is_read = true WHERE id = $1 AND recipient_id = $2 RETURNING id, title, message, is_read, created_at',
       [req.params.id, req.user.userId]
@@ -1164,16 +1177,20 @@ app.patch('/api/notifications/:id/read', authenticateToken, async (req, res) => 
     }
     res.json(result.rows[0]);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Failed to mark notification as read' });
   }
 });
 
 app.delete('/api/notifications/:id', authenticateToken, async (req, res) => {
   try {
+    if (!validateUUID(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid notification ID' });
+    }
+    
     await pool.query('DELETE FROM notifications WHERE id = $1 AND recipient_id = $2', [req.params.id, req.user.userId]);
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Failed to delete notification' });
   }
 });
 
