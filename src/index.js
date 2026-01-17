@@ -678,6 +678,23 @@ app.patch('/api/deliveries/:id/status', async (req, res) => {
   }
 });
 
+app.patch('/api/deliveries/:id/assign', async (req, res) => {
+  try {
+    const { driver_id } = req.body;
+    const result = await pool.query(
+      'UPDATE deliveries SET driver_id = $1, updated_at = NOW() WHERE id = $2 RETURNING *',
+      [driver_id, req.params.id]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Delivery not found' });
+    }
+    broadcastToClients({ type: 'delivery_status', deliveryId: req.params.id, status: 'assigned' });
+    res.json(result.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.post('/api/deliveries/:id/rate', async (req, res) => {
   try {
     const { rating, feedback } = req.body;
@@ -771,6 +788,10 @@ app.get('/merchant', (req, res) => {
 
 app.get('/track', (req, res) => {
   res.sendFile(path.join(__dirname, '../public/track.html'));
+});
+
+app.get('/dropper', (req, res) => {
+  res.sendFile(path.join(__dirname, '../public/dropper.html'));
 });
 
 app.get('/merchants-signup', (req, res) => {

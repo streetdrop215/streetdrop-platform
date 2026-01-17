@@ -19,6 +19,7 @@ public/
   track.html  - Public live delivery tracking page
   owner.html  - Owner/creator payment dashboard (admin-protected)
   merchants-signup.html - Merchant signup page with business categories
+  dropper.html - Walking/non-driving dropper portal with GPS and earnings
 ```
 
 ## Features

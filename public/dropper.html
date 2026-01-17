@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dropper Portal - StreetDrop</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0f172a; color: #e2e8f0; min-height: 100vh; }
+    .header { background: #1e293b; padding: 1rem 2rem; border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; }
+    .logo { font-size: 1.25rem; font-weight: 700; color: #a855f7; }
+    .nav { display: flex; gap: 1rem; align-items: center; }
+    .nav a { color: #94a3b8; text-decoration: none; padding: 0.5rem 1rem; border-radius: 0.5rem; }
+    .nav a:hover, .nav a.active { background: #334155; color: #a855f7; }
+    .container { max-width: 1200px; margin: 0 auto; padding: 1.5rem; }
+    .dropper-select { background: #1e293b; border-radius: 1rem; padding: 1.5rem; margin-bottom: 1.5rem; border: 1px solid #334155; }
+    .dropper-select h3 { margin-bottom: 1rem; color: #a855f7; }
+    .select-row { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+    .dropper-select select { flex: 1; min-width: 200px; padding: 0.75rem; background: #0f172a; border: 1px solid #334155; border-radius: 0.5rem; color: #e2e8f0; }
+    .btn { background: linear-gradient(135deg, #a855f7 0%, #6366f1 100%); color: white; font-weight: 600; padding: 0.75rem 1.5rem; border: none; border-radius: 0.5rem; cursor: pointer; }
+    .btn:hover { opacity: 0.9; }
+    .btn-secondary { background: #334155; }
+    .btn-success { background: linear-gradient(135deg, #22c55e 0%, #16a34a 100%); }
+    .btn-danger { background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%); }
+    .dashboard { display: none; }
+    .dashboard.active { display: block; }
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
+    .stat-card { background: #1e293b; padding: 1.25rem; border-radius: 1rem; border: 1px solid #334155; text-align: center; }
+    .stat-card h4 { color: #94a3b8; font-size: 0.75rem; margin-bottom: 0.5rem; text-transform: uppercase; }
+    .stat-card .value { font-size: 1.75rem; font-weight: 700; color: #a855f7; }
+    .stat-card .value.earnings { color: #22c55e; }
+    .main-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+    @media (max-width: 900px) { .main-grid { grid-template-columns: 1fr; } }
+    .section { background: #1e293b; border-radius: 1rem; padding: 1.5rem; border: 1px solid #334155; }
+    .section h3 { color: #e2e8f0; margin-bottom: 1rem; display: flex; justify-content: space-between; align-items: center; }
+    .status-toggle { display: flex; gap: 0.5rem; }
+    .status-btn { padding: 0.5rem 1rem; border-radius: 0.5rem; border: 1px solid #334155; background: #0f172a; color: #94a3b8; cursor: pointer; font-size: 0.875rem; }
+    .status-btn.active { border-color: #22c55e; color: #22c55e; }
+    .status-btn.offline { border-color: #ef4444; color: #ef4444; }
+    #map { height: 250px; border-radius: 0.5rem; margin-bottom: 1rem; }
+    .location-info { background: #0f172a; padding: 1rem; border-radius: 0.5rem; font-size: 0.875rem; }
+    .location-info p { margin-bottom: 0.5rem; color: #94a3b8; }
+    .location-info .coords { font-family: monospace; color: #a855f7; }
+    .delivery-card { background: #0f172a; border-radius: 0.75rem; padding: 1rem; margin-bottom: 1rem; border: 1px solid #334155; }
+    .delivery-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; }
+    .tracking-code { font-family: monospace; color: #a855f7; font-weight: 600; }
+    .status-badge { font-size: 0.7rem; padding: 0.25rem 0.5rem; border-radius: 1rem; font-weight: 600; }
+    .status-badge.pending { background: #854d0e; color: #fbbf24; }
+    .status-badge.picked_up { background: #6b21a8; color: #c084fc; }
+    .status-badge.in_transit { background: #0891b2; color: #22d3ee; }
+    .status-badge.delivered { background: #166534; color: #22c55e; }
+    .delivery-details { font-size: 0.875rem; color: #94a3b8; }
+    .delivery-details p { margin-bottom: 0.5rem; }
+    .delivery-details strong { color: #e2e8f0; }
+    .delivery-actions { display: flex; gap: 0.5rem; margin-top: 1rem; }
+    .delivery-actions button { flex: 1; padding: 0.5rem; font-size: 0.875rem; }
+    .distance-badge { background: #334155; color: #a855f7; padding: 0.25rem 0.5rem; border-radius: 0.25rem; font-size: 0.75rem; }
+    .empty-state { text-align: center; padding: 2rem; color: #64748b; }
+    .walking-tip { background: linear-gradient(135deg, rgba(168, 85, 247, 0.1) 0%, rgba(99, 102, 241, 0.1) 100%); border: 1px solid #a855f7; border-radius: 0.5rem; padding: 1rem; margin-top: 1rem; font-size: 0.875rem; color: #c4b5fd; }
+    .modal { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.8); justify-content: center; align-items: center; z-index: 1000; }
+    .modal.active { display: flex; }
+    .modal-content { background: #1e293b; padding: 2rem; border-radius: 1rem; width: 100%; max-width: 500px; border: 1px solid #334155; }
+    .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
+    .modal-header h3 { color: #e2e8f0; }
+    .modal-close { background: none; border: none; color: #94a3b8; font-size: 1.5rem; cursor: pointer; }
+    .form-group { margin-bottom: 1rem; }
+    .form-group label { display: block; color: #94a3b8; font-size: 0.875rem; margin-bottom: 0.25rem; }
+    .form-group input, .form-group select { width: 100%; padding: 0.75rem; background: #0f172a; border: 1px solid #334155; border-radius: 0.5rem; color: #e2e8f0; }
+    .pulse-dot { width: 10px; height: 10px; background: #22c55e; border-radius: 50%; display: inline-block; margin-right: 0.5rem; animation: pulse 2s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.5; transform: scale(1.2); } }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <div class="logo">StreetDrop Dropper</div>
+    <nav class="nav">
+      <a href="/">Home</a>
+      <a href="/driver">Driver Portal</a>
+      <a href="/dropper" class="active">Dropper Portal</a>
+    </nav>
+  </header>
+
+  <div class="container">
+    <section class="dropper-select">
+      <h3>Dropper Login</h3>
+      <div class="select-row">
+        <select id="dropper-select">
+          <option value="">-- Select Your Profile --</option>
+        </select>
+        <button class="btn btn-secondary" onclick="showRegisterModal()">Become a Dropper</button>
+      </div>
+    </section>
+
+    <div id="dashboard" class="dashboard">
+      <div class="stats-grid">
+        <div class="stat-card">
+          <h4>Today's Drops</h4>
+          <div class="value" id="today-drops">0</div>
+        </div>
+        <div class="stat-card">
+          <h4>Total Drops</h4>
+          <div class="value" id="total-drops">0</div>
+        </div>
+        <div class="stat-card">
+          <h4>Today's Earnings</h4>
+          <div class="value earnings" id="today-earnings">$0</div>
+        </div>
+        <div class="stat-card">
+          <h4>Total Earnings</h4>
+          <div class="value earnings" id="total-earnings">$0</div>
+        </div>
+        <div class="stat-card">
+          <h4>Rating</h4>
+          <div class="value" id="rating">5.0</div>
+        </div>
+      </div>
+
+      <div class="main-grid">
+        <div class="section">
+          <h3>
+            Your Location
+            <div class="status-toggle">
+              <button class="status-btn active" id="online-btn" onclick="goOnline()">Online</button>
+              <button class="status-btn" id="offline-btn" onclick="goOffline()">Offline</button>
+            </div>
+          </h3>
+          <div id="map"></div>
+          <div class="location-info">
+            <p>Status: <span id="gps-status">Waiting for GPS...</span></p>
+            <p>Coordinates: <span class="coords" id="coordinates">---, ---</span></p>
+            <p>Last Updated: <span id="last-update">Never</span></p>
+          </div>
+          <div class="walking-tip">
+            <strong>Walking Dropper Tips:</strong> Stay in high-demand areas like downtown, malls, and busy streets. Short-distance deliveries are ideal for walking - aim for drops under 1km for best efficiency.
+          </div>
+        </div>
+
+        <div class="section">
+          <h3>Available Drops <span class="distance-badge" id="nearby-count">0 nearby</span></h3>
+          <div id="available-drops">
+            <div class="empty-state">No drops available in your area. Stay online to receive new requests!</div>
+          </div>
+
+          <h3 style="margin-top: 1.5rem;">Your Active Drops</h3>
+          <div id="active-drops">
+            <div class="empty-state">No active drops. Accept a nearby drop to get started!</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="register-modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>Become a Dropper</h3>
+        <button class="modal-close" onclick="closeModal('register-modal')">&times;</button>
+      </div>
+      <form id="register-form">
+        <div class="form-group">
+          <label>Full Name</label>
+          <input type="text" name="name" required>
+        </div>
+        <div class="form-group">
+          <label>Email</label>
+          <input type="email" name="email" required>
+        </div>
+        <div class="form-group">
+          <label>Phone</label>
+          <input type="tel" name="phone" required>
+        </div>
+        <div class="form-group">
+          <label>Transport Method</label>
+          <select name="vehicle_type" required>
+            <option value="walking">Walking</option>
+            <option value="bicycle">Bicycle</option>
+            <option value="scooter">Scooter</option>
+            <option value="skateboard">Skateboard</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Password</label>
+          <input type="password" name="password" minlength="6" required>
+        </div>
+        <button type="submit" class="btn" style="width: 100%;">Register as Dropper</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    let selectedDropperId = null;
+    let selectedDropper = null;
+    let map = null;
+    let myMarker = null;
+    let watchId = null;
+    let isOnline = false;
+    let currentLat = null;
+    let currentLng = null;
+
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+
+    ws.onopen = () => console.log('WebSocket connected');
+
+    ws.onmessage = (event) => {
+      const data = JSON.parse(event.data);
+      if (data.type === 'new_delivery') {
+        loadAvailableDrops();
+      }
+      if (data.type === 'delivery_status') {
+        loadActiveDrops();
+        loadAvailableDrops();
+      }
+    };
+
+    async function loadDroppers() {
+      try {
+        const res = await fetch('/api/drivers');
+        const drivers = await res.json();
+        const walkingDroppers = drivers.filter(d => 
+          ['walking', 'bicycle', 'scooter', 'skateboard'].includes(d.vehicle_type)
+        );
+        const select = document.getElementById('dropper-select');
+        select.innerHTML = '<option value="">-- Select Your Profile --</option>' +
+          walkingDroppers.map(d => `<option value="${d.id}">${d.name} (${d.vehicle_type})</option>`).join('');
+      } catch (err) {
+        console.error('Failed to load droppers:', err);
+      }
+    }
+
+    document.getElementById('dropper-select').addEventListener('change', async (e) => {
+      selectedDropperId = e.target.value;
+      if (selectedDropperId) {
+        const res = await fetch(`/api/drivers/${selectedDropperId}`);
+        selectedDropper = await res.json();
+        document.getElementById('dashboard').classList.add('active');
+        initMap();
+        loadStats();
+        loadActiveDrops();
+        loadAvailableDrops();
+        startGPSTracking();
+      } else {
+        document.getElementById('dashboard').classList.remove('active');
+        stopGPSTracking();
+      }
+    });
+
+    function initMap() {
+      if (!map) {
+        map = L.map('map').setView([40.7128, -74.0060], 15);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+      }
+    }
+
+    function startGPSTracking() {
+      if ('geolocation' in navigator) {
+        document.getElementById('gps-status').textContent = 'Locating...';
+        watchId = navigator.geolocation.watchPosition(
+          (pos) => {
+            currentLat = pos.coords.latitude;
+            currentLng = pos.coords.longitude;
+            updateLocation(currentLat, currentLng);
+          },
+          (err) => {
+            document.getElementById('gps-status').textContent = 'GPS Error: ' + err.message;
+          },
+          { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
+        );
+      } else {
+        document.getElementById('gps-status').textContent = 'GPS not supported';
+      }
+    }
+
+    function stopGPSTracking() {
+      if (watchId) {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+      }
+    }
+
+    function updateLocation(lat, lng) {
+      document.getElementById('coordinates').textContent = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+      document.getElementById('last-update').textContent = new Date().toLocaleTimeString();
+      document.getElementById('gps-status').innerHTML = isOnline ? 
+        '<span class="pulse-dot"></span>Sharing Location' : 'Location Ready';
+
+      if (map) {
+        if (myMarker) {
+          myMarker.setLatLng([lat, lng]);
+        } else {
+          const icon = L.divIcon({
+            className: 'my-marker',
+            html: '<div style="background: #a855f7; width: 20px; height: 20px; border-radius: 50%; border: 3px solid white; box-shadow: 0 2px 6px rgba(0,0,0,0.3);"></div>',
+            iconSize: [20, 20],
+            iconAnchor: [10, 10]
+          });
+          myMarker = L.marker([lat, lng], { icon }).addTo(map);
+          myMarker.bindPopup('You are here');
+        }
+        map.setView([lat, lng], 16);
+      }
+
+      if (isOnline && selectedDropperId && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({
+          type: 'gps_update',
+          driverId: selectedDropperId,
+          latitude: lat,
+          longitude: lng,
+          speed: 3,
+          heading: 0
+        }));
+      }
+    }
+
+    function goOnline() {
+      isOnline = true;
+      document.getElementById('online-btn').classList.add('active');
+      document.getElementById('offline-btn').classList.remove('active');
+      document.getElementById('offline-btn').classList.remove('offline');
+      updateDriverStatus('active');
+      if (currentLat && currentLng) {
+        document.getElementById('gps-status').innerHTML = '<span class="pulse-dot"></span>Sharing Location';
+      }
+    }
+
+    function goOffline() {
+      isOnline = false;
+      document.getElementById('offline-btn').classList.add('active');
+      document.getElementById('offline-btn').classList.add('offline');
+      document.getElementById('online-btn').classList.remove('active');
+      updateDriverStatus('offline');
+      document.getElementById('gps-status').textContent = 'Offline';
+    }
+
+    async function updateDriverStatus(status) {
+      if (!selectedDropperId) return;
+      try {
+        await fetch(`/api/drivers/${selectedDropperId}/status`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status })
+        });
+      } catch (err) {
+        console.error('Failed to update status:', err);
+      }
+    }
+
+    async function loadStats() {
+      if (!selectedDropper) return;
+      document.getElementById('total-drops').textContent = selectedDropper.total_deliveries || 0;
+      document.getElementById('total-earnings').textContent = `$${parseFloat(selectedDropper.earnings || 0).toFixed(2)}`;
+      document.getElementById('rating').textContent = parseFloat(selectedDropper.rating || 5).toFixed(1);
+      document.getElementById('today-drops').textContent = '0';
+      document.getElementById('today-earnings').textContent = '$0.00';
+    }
+
+    async function loadActiveDrops() {
+      if (!selectedDropperId) return;
+      try {
+        const res = await fetch('/api/deliveries');
+        const deliveries = await res.json();
+        const active = deliveries.filter(d => 
+          d.driver_id === selectedDropperId && 
+          ['pending', 'picked_up', 'in_transit'].includes(d.status)
+        );
+        renderActiveDrops(active);
+      } catch (err) {
+        console.error('Failed to load active drops:', err);
+      }
+    }
+
+    function renderActiveDrops(drops) {
+      const container = document.getElementById('active-drops');
+      if (drops.length === 0) {
+        container.innerHTML = '<div class="empty-state">No active drops</div>';
+        return;
+      }
+      container.innerHTML = drops.map(d => `
+        <div class="delivery-card">
+          <div class="delivery-header">
+            <span class="tracking-code">${d.tracking_code}</span>
+            <span class="status-badge ${d.status}">${d.status.replace('_', ' ')}</span>
+          </div>
+          <div class="delivery-details">
+            <p><strong>Customer:</strong> ${d.customer_name || 'N/A'}</p>
+            <p><strong>Pickup:</strong> ${d.pickup_address}</p>
+            <p><strong>Dropoff:</strong> ${d.dropoff_address}</p>
+            <p><strong>Earnings:</strong> $${(parseFloat(d.delivery_fee || 0) * 0.8).toFixed(2)}</p>
+          </div>
+          <div class="delivery-actions">
+            ${d.status === 'pending' ? `<button class="btn" onclick="updateDeliveryStatus('${d.id}', 'picked_up')">Picked Up</button>` : ''}
+            ${d.status === 'picked_up' ? `<button class="btn" onclick="updateDeliveryStatus('${d.id}', 'in_transit')">Start Walking</button>` : ''}
+            ${d.status === 'in_transit' ? `<button class="btn btn-success" onclick="updateDeliveryStatus('${d.id}', 'delivered')">Delivered</button>` : ''}
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function loadAvailableDrops() {
+      try {
+        const res = await fetch('/api/deliveries');
+        const deliveries = await res.json();
+        const available = deliveries.filter(d => d.status === 'pending' && !d.driver_id);
+        document.getElementById('nearby-count').textContent = `${available.length} nearby`;
+        renderAvailableDrops(available.slice(0, 5));
+      } catch (err) {
+        console.error('Failed to load available drops:', err);
+      }
+    }
+
+    function renderAvailableDrops(drops) {
+      const container = document.getElementById('available-drops');
+      if (drops.length === 0) {
+        container.innerHTML = '<div class="empty-state">No drops available. Stay online!</div>';
+        return;
+      }
+      container.innerHTML = drops.map(d => `
+        <div class="delivery-card">
+          <div class="delivery-header">
+            <span class="tracking-code">${d.tracking_code}</span>
+            <span class="distance-badge">${d.distance_km || '?'} km</span>
+          </div>
+          <div class="delivery-details">
+            <p><strong>Pickup:</strong> ${d.pickup_address}</p>
+            <p><strong>Dropoff:</strong> ${d.dropoff_address}</p>
+            <p><strong>Earn:</strong> $${(parseFloat(d.delivery_fee || 0) * 0.8).toFixed(2)}</p>
+          </div>
+          <div class="delivery-actions">
+            <button class="btn" onclick="acceptDrop('${d.id}')">Accept Drop</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function acceptDrop(deliveryId) {
+      if (!selectedDropperId) return;
+      try {
+        await fetch(`/api/deliveries/${deliveryId}/assign`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ driver_id: selectedDropperId })
+        });
+        loadActiveDrops();
+        loadAvailableDrops();
+      } catch (err) {
+        console.error('Failed to accept drop:', err);
+      }
+    }
+
+    async function updateDeliveryStatus(deliveryId, status) {
+      try {
+        await fetch(`/api/deliveries/${deliveryId}/status`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status })
+        });
+        loadActiveDrops();
+        loadStats();
+        if (status === 'delivered') {
+          const res = await fetch(`/api/drivers/${selectedDropperId}`);
+          selectedDropper = await res.json();
+          loadStats();
+        }
+      } catch (err) {
+        console.error('Failed to update delivery:', err);
+      }
+    }
+
+    function showRegisterModal() {
+      document.getElementById('register-modal').classList.add('active');
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.remove('active');
+    }
+
+    document.getElementById('register-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const formData = new FormData(e.target);
+      const data = Object.fromEntries(formData);
+      try {
+        const res = await fetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: data.email,
+            password: data.password,
+            name: data.name,
+            phone: data.phone,
+            userType: 'driver',
+            vehicle_type: data.vehicle_type
+          })
+        });
+        const result = await res.json();
+        if (!res.ok) {
+          alert(result.error || 'Registration failed');
+          return;
+        }
+        closeModal('register-modal');
+        e.target.reset();
+        loadDroppers();
+        alert('Welcome! You are now registered as a Dropper. Select your profile to start.');
+      } catch (err) {
+        console.error('Registration error:', err);
+        alert('Failed to register. Please try again.');
+      }
+    });
+
+    loadDroppers();
+  </script>
+</body>
+</html>
