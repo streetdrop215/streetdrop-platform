@@ -16,6 +16,21 @@ app.use(express.static(path.join(__dirname, '../public')));
 
 const connectedClients = new Map();
 
+function generateTrackingCode() {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  let code = 'SD';
+  for (let i = 0; i < 8; i++) {
+    code += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return code;
+}
+
+function calculateDeliveryFee(distanceKm) {
+  const baseFee = 5.00;
+  const perKmRate = 1.50;
+  return baseFee + (distanceKm * perKmRate);
+}
+
 wss.on('connection', (ws) => {
   const clientId = uuidv4();
   connectedClients.set(clientId, ws);
@@ -57,6 +72,10 @@ wss.on('connection', (ws) => {
           timestamp: new Date().toISOString()
         });
       }
+
+      if (message.type === 'subscribe_tracking') {
+        ws.trackingCode = message.trackingCode;
+      }
     } catch (err) {
       console.error('WebSocket message error:', err);
     }
@@ -76,6 +95,125 @@ function broadcastToClients(message) {
     }
   });
 }
+
+app.get('/api/customers', async (req, res) => {
+  try {
+    const result = await pool.query('SELECT * FROM customers ORDER BY created_at DESC');
+    res.json(result.rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/customers', async (req, res) => {
+  try {
+    const { name, email, phone, address } = req.body;
+    const result = await pool.query(
+      'INSERT INTO customers (name, email, phone, address) VALUES ($1, $2, $3, $4) RETURNING *',
+      [name, email, phone, address]
+    );
+    res.json(result.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/customers/:id', async (req, res) => {
+  try {
+    const result = await pool.query('SELECT * FROM customers WHERE id = $1', [req.params.id]);
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Customer not found' });
+    }
+    res.json(result.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/customers/:id/deliveries', async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT d.*, dr.name as driver_name, m.business_name as merchant_name
+      FROM deliveries d
+      LEFT JOIN drivers dr ON d.driver_id = dr.id
+      LEFT JOIN merchants m ON d.merchant_id = m.id
+      WHERE d.customer_id = $1
+      ORDER BY d.created_at DESC
+    `, [req.params.id]);
+    res.json(result.rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/merchants', async (req, res) => {
+  try {
+    const result = await pool.query('SELECT * FROM merchants ORDER BY created_at DESC');
+    res.json(result.rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/merchants', async (req, res) => {
+  try {
+    const { business_name, contact_name, email, phone, address, business_type } = req.body;
+    const result = await pool.query(
+      'INSERT INTO merchants (business_name, contact_name, email, phone, address, business_type) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *',
+      [business_name, contact_name, email, phone, address, business_type]
+    );
+    res.json(result.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/merchants/:id', async (req, res) => {
+  try {
+    const result = await pool.query('SELECT * FROM merchants WHERE id = $1', [req.params.id]);
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Merchant not found' });
+    }
+    res.json(result.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/merchants/:id/deliveries', async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT d.*, dr.name as driver_name, c.name as customer_name_full
+      FROM deliveries d
+      LEFT JOIN drivers dr ON d.driver_id = dr.id
+      LEFT JOIN customers c ON d.customer_id = c.id
+      WHERE d.merchant_id = $1
+      ORDER BY d.created_at DESC
+    `, [req.params.id]);
+    res.json(result.rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/merchants/:id/stats', async (req, res) => {
+  try {
+    const [total, pending, completed, revenue] = await Promise.all([
+      pool.query('SELECT COUNT(*) FROM deliveries WHERE merchant_id = $1', [req.params.id]),
+      pool.query("SELECT COUNT(*) FROM deliveries WHERE merchant_id = $1 AND status = 'pending'", [req.params.id]),
+      pool.query("SELECT COUNT(*) FROM deliveries WHERE merchant_id = $1 AND status = 'delivered'", [req.params.id]),
+      pool.query('SELECT COALESCE(SUM(total_amount), 0) as total FROM deliveries WHERE merchant_id = $1', [req.params.id])
+    ]);
+    res.json({
+      totalOrders: parseInt(total.rows[0].count),
+      pendingOrders: parseInt(pending.rows[0].count),
+      completedOrders: parseInt(completed.rows[0].count),
+      totalRevenue: parseFloat(revenue.rows[0].total)
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
 
 app.get('/api/drivers', async (req, res) => {
   try {
@@ -131,9 +269,10 @@ app.patch('/api/drivers/:id/status', async (req, res) => {
 app.get('/api/deliveries', async (req, res) => {
   try {
     const result = await pool.query(`
-      SELECT d.*, dr.name as driver_name 
+      SELECT d.*, dr.name as driver_name, m.business_name as merchant_name
       FROM deliveries d 
       LEFT JOIN drivers dr ON d.driver_id = dr.id 
+      LEFT JOIN merchants m ON d.merchant_id = m.id
       ORDER BY d.created_at DESC
     `);
     res.json(result.rows);
@@ -144,14 +283,73 @@ app.get('/api/deliveries', async (req, res) => {
 
 app.post('/api/deliveries', async (req, res) => {
   try {
-    const { driver_id, pickup_address, pickup_lat, pickup_lng, dropoff_address, dropoff_lat, dropoff_lng, customer_name, customer_phone, notes } = req.body;
+    const { 
+      merchant_id, customer_id, driver_id, 
+      pickup_address, pickup_lat, pickup_lng, 
+      dropoff_address, dropoff_lat, dropoff_lng, 
+      customer_name, customer_phone, notes,
+      package_description, package_size, distance_km
+    } = req.body;
+    
+    const trackingCode = generateTrackingCode();
+    const distanceVal = distance_km || 5;
+    const deliveryFee = calculateDeliveryFee(distanceVal);
+    const totalAmount = deliveryFee;
+
     const result = await pool.query(
-      `INSERT INTO deliveries (driver_id, pickup_address, pickup_lat, pickup_lng, dropoff_address, dropoff_lat, dropoff_lng, customer_name, customer_phone, notes) 
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
-      [driver_id, pickup_address, pickup_lat, pickup_lng, dropoff_address, dropoff_lat, dropoff_lng, customer_name, customer_phone, notes]
+      `INSERT INTO deliveries (
+        tracking_code, merchant_id, customer_id, driver_id, 
+        pickup_address, pickup_lat, pickup_lng, 
+        dropoff_address, dropoff_lat, dropoff_lng, 
+        customer_name, customer_phone, notes,
+        package_description, package_size, distance_km,
+        delivery_fee, total_amount
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING *`,
+      [trackingCode, merchant_id, customer_id, driver_id, 
+       pickup_address, pickup_lat, pickup_lng, 
+       dropoff_address, dropoff_lat, dropoff_lng, 
+       customer_name, customer_phone, notes,
+       package_description, package_size || 'medium', distanceVal,
+       deliveryFee, totalAmount]
     );
+    
     broadcastToClients({ type: 'new_delivery', delivery: result.rows[0] });
     res.json(result.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/deliveries/track/:code', async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT d.*, dr.name as driver_name, m.business_name as merchant_name
+      FROM deliveries d
+      LEFT JOIN drivers dr ON d.driver_id = dr.id
+      LEFT JOIN merchants m ON d.merchant_id = m.id
+      WHERE d.tracking_code = $1
+    `, [req.params.code.toUpperCase()]);
+    
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Delivery not found' });
+    }
+    
+    const delivery = result.rows[0];
+    
+    if (delivery.driver_id) {
+      const locationResult = await pool.query(`
+        SELECT latitude, longitude, recorded_at 
+        FROM gps_locations 
+        WHERE driver_id = $1 
+        ORDER BY recorded_at DESC LIMIT 1
+      `, [delivery.driver_id]);
+      
+      if (locationResult.rows.length > 0) {
+        delivery.driver_location = locationResult.rows[0];
+      }
+    }
+    
+    res.json(delivery);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -160,14 +358,72 @@ app.post('/api/deliveries', async (req, res) => {
 app.patch('/api/deliveries/:id/status', async (req, res) => {
   try {
     const { status } = req.body;
-    const result = await pool.query(
-      'UPDATE deliveries SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING *',
-      [status, req.params.id]
-    );
+    let updateQuery = 'UPDATE deliveries SET status = $1, updated_at = NOW()';
+    const params = [status];
+    
+    if (status === 'picked_up') {
+      updateQuery += ', actual_pickup_time = NOW()';
+    } else if (status === 'delivered') {
+      updateQuery += ', actual_delivery_time = NOW()';
+    }
+    
+    updateQuery += ' WHERE id = $' + (params.length + 1) + ' RETURNING *';
+    params.push(req.params.id);
+    
+    const result = await pool.query(updateQuery, params);
+    
     if (result.rows.length === 0) {
       return res.status(404).json({ error: 'Delivery not found' });
     }
-    broadcastToClients({ type: 'delivery_status', deliveryId: req.params.id, status });
+    
+    if (status === 'delivered' && result.rows[0].driver_id) {
+      await pool.query(`
+        UPDATE drivers 
+        SET total_deliveries = total_deliveries + 1, 
+            earnings = earnings + $1,
+            updated_at = NOW()
+        WHERE id = $2
+      `, [result.rows[0].delivery_fee * 0.8, result.rows[0].driver_id]);
+    }
+    
+    broadcastToClients({ 
+      type: 'delivery_status', 
+      deliveryId: req.params.id, 
+      trackingCode: result.rows[0].tracking_code,
+      status 
+    });
+    
+    res.json(result.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/deliveries/:id/rate', async (req, res) => {
+  try {
+    const { rating, feedback } = req.body;
+    const result = await pool.query(
+      'UPDATE deliveries SET driver_rating = $1, customer_feedback = $2, updated_at = NOW() WHERE id = $3 RETURNING *',
+      [rating, feedback, req.params.id]
+    );
+    
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Delivery not found' });
+    }
+    
+    if (result.rows[0].driver_id) {
+      const avgRating = await pool.query(`
+        SELECT AVG(driver_rating) as avg_rating 
+        FROM deliveries 
+        WHERE driver_id = $1 AND driver_rating IS NOT NULL
+      `, [result.rows[0].driver_id]);
+      
+      await pool.query(
+        'UPDATE drivers SET rating = $1, updated_at = NOW() WHERE id = $2',
+        [avgRating.rows[0].avg_rating, result.rows[0].driver_id]
+      );
+    }
+    
     res.json(result.rows[0]);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -191,17 +447,23 @@ app.get('/api/locations/latest', async (req, res) => {
 
 app.get('/api/stats', async (req, res) => {
   try {
-    const [drivers, deliveries, activeDrivers, pendingDeliveries] = await Promise.all([
+    const [drivers, deliveries, activeDrivers, pendingDeliveries, customers, merchants, revenue] = await Promise.all([
       pool.query('SELECT COUNT(*) FROM drivers'),
       pool.query('SELECT COUNT(*) FROM deliveries'),
       pool.query("SELECT COUNT(*) FROM drivers WHERE status = 'active'"),
-      pool.query("SELECT COUNT(*) FROM deliveries WHERE status = 'pending'")
+      pool.query("SELECT COUNT(*) FROM deliveries WHERE status = 'pending'"),
+      pool.query('SELECT COUNT(*) FROM customers'),
+      pool.query('SELECT COUNT(*) FROM merchants'),
+      pool.query('SELECT COALESCE(SUM(total_amount), 0) as total FROM deliveries')
     ]);
     res.json({
       totalDrivers: parseInt(drivers.rows[0].count),
       totalDeliveries: parseInt(deliveries.rows[0].count),
       activeDrivers: parseInt(activeDrivers.rows[0].count),
-      pendingDeliveries: parseInt(pendingDeliveries.rows[0].count)
+      pendingDeliveries: parseInt(pendingDeliveries.rows[0].count),
+      totalCustomers: parseInt(customers.rows[0].count),
+      totalMerchants: parseInt(merchants.rows[0].count),
+      totalRevenue: parseFloat(revenue.rows[0].total)
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -218,6 +480,18 @@ app.get('/admin', (req, res) => {
 
 app.get('/driver', (req, res) => {
   res.sendFile(path.join(__dirname, '../public/driver.html'));
+});
+
+app.get('/customer', (req, res) => {
+  res.sendFile(path.join(__dirname, '../public/customer.html'));
+});
+
+app.get('/merchant', (req, res) => {
+  res.sendFile(path.join(__dirname, '../public/merchant.html'));
+});
+
+app.get('/track', (req, res) => {
+  res.sendFile(path.join(__dirname, '../public/track.html'));
 });
 
 app.get('/health', (req, res) => {

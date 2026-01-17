@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Merchant Portal - StreetDrop</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0f172a; color: #e2e8f0; min-height: 100vh; }
+    .header { background: #1e293b; padding: 1rem 2rem; border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; }
+    .logo { font-size: 1.25rem; font-weight: 700; color: #22d3ee; }
+    .nav { display: flex; gap: 1rem; }
+    .nav a { color: #94a3b8; text-decoration: none; padding: 0.5rem 1rem; border-radius: 0.5rem; }
+    .nav a:hover, .nav a.active { background: #334155; color: #22d3ee; }
+    .container { max-width: 1400px; margin: 0 auto; padding: 2rem; }
+    .merchant-select { background: #1e293b; border-radius: 1rem; padding: 1.5rem; margin-bottom: 2rem; border: 1px solid #334155; }
+    .merchant-select h3 { margin-bottom: 1rem; }
+    .select-row { display: flex; gap: 1rem; align-items: center; }
+    .merchant-select select { flex: 1; padding: 0.75rem; background: #0f172a; border: 1px solid #334155; border-radius: 0.5rem; color: #e2e8f0; font-size: 1rem; }
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-bottom: 2rem; }
+    .stat-card { background: #1e293b; border-radius: 1rem; padding: 1.5rem; border: 1px solid #334155; }
+    .stat-card h4 { color: #64748b; font-size: 0.875rem; margin-bottom: 0.5rem; }
+    .stat-card .value { font-size: 2rem; font-weight: 700; color: #22d3ee; }
+    .stat-card .trend { font-size: 0.875rem; color: #22c55e; margin-top: 0.25rem; }
+    .main-content { display: grid; grid-template-columns: 1fr 400px; gap: 2rem; }
+    .orders-section { background: #1e293b; border-radius: 1rem; padding: 1.5rem; border: 1px solid #334155; }
+    .orders-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
+    .orders-header h3 { color: #e2e8f0; }
+    .btn { background: linear-gradient(135deg, #22d3ee 0%, #818cf8 100%); color: #0f172a; font-weight: 600; padding: 0.75rem 1.5rem; border: none; border-radius: 0.5rem; cursor: pointer; font-size: 0.875rem; }
+    .btn:hover { opacity: 0.9; }
+    .btn-secondary { background: #334155; color: #e2e8f0; }
+    .tabs { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
+    .tab { padding: 0.5rem 1rem; background: transparent; border: 1px solid #334155; border-radius: 0.5rem; color: #94a3b8; cursor: pointer; }
+    .tab:hover { border-color: #22d3ee; color: #22d3ee; }
+    .tab.active { background: #22d3ee; color: #0f172a; border-color: #22d3ee; }
+    .order-card { background: #0f172a; border-radius: 0.75rem; padding: 1.25rem; margin-bottom: 1rem; border: 1px solid #334155; }
+    .order-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; }
+    .tracking-code { font-family: monospace; font-size: 1rem; color: #22d3ee; }
+    .status-badge { font-size: 0.75rem; padding: 0.25rem 0.75rem; border-radius: 1rem; font-weight: 600; }
+    .status-badge.pending { background: #854d0e; color: #fbbf24; }
+    .status-badge.assigned { background: #1e40af; color: #60a5fa; }
+    .status-badge.picked_up { background: #6b21a8; color: #c084fc; }
+    .status-badge.in_transit { background: #0891b2; color: #22d3ee; }
+    .status-badge.delivered { background: #166534; color: #22c55e; }
+    .order-details { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+    .order-details p { color: #94a3b8; font-size: 0.875rem; }
+    .order-details strong { color: #e2e8f0; }
+    .order-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid #334155; }
+    .order-amount { font-size: 1.25rem; font-weight: 700; color: #22c55e; }
+    .sidebar { display: flex; flex-direction: column; gap: 1.5rem; }
+    .quick-actions { background: #1e293b; border-radius: 1rem; padding: 1.5rem; border: 1px solid #334155; }
+    .quick-actions h3 { margin-bottom: 1rem; color: #e2e8f0; }
+    .action-btn { width: 100%; padding: 1rem; margin-bottom: 0.75rem; background: #0f172a; border: 1px solid #334155; border-radius: 0.5rem; color: #e2e8f0; cursor: pointer; text-align: left; display: flex; align-items: center; gap: 0.75rem; transition: all 0.2s; }
+    .action-btn:hover { border-color: #22d3ee; background: #1e293b; }
+    .action-icon { width: 40px; height: 40px; background: linear-gradient(135deg, #22d3ee 0%, #818cf8 100%); border-radius: 0.5rem; display: flex; align-items: center; justify-content: center; font-size: 1.25rem; }
+    .action-text h4 { color: #e2e8f0; font-size: 0.875rem; }
+    .action-text p { color: #64748b; font-size: 0.75rem; }
+    #map { height: 250px; border-radius: 0.5rem; margin-top: 1rem; }
+    .map-section { background: #1e293b; border-radius: 1rem; padding: 1.5rem; border: 1px solid #334155; }
+    .map-section h3 { margin-bottom: 0.5rem; color: #e2e8f0; }
+    .map-section p { color: #64748b; font-size: 0.875rem; margin-bottom: 1rem; }
+    .empty-state { text-align: center; padding: 3rem; color: #64748b; }
+    .modal { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.8); justify-content: center; align-items: center; z-index: 1000; overflow-y: auto; padding: 2rem; }
+    .modal.active { display: flex; }
+    .modal-content { background: #1e293b; padding: 2rem; border-radius: 1rem; width: 100%; max-width: 600px; border: 1px solid #334155; }
+    .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
+    .modal-header h3 { color: #e2e8f0; }
+    .modal-close { background: none; border: none; color: #94a3b8; font-size: 1.5rem; cursor: pointer; }
+    .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    .form-group { margin-bottom: 1rem; }
+    .form-group label { display: block; color: #94a3b8; font-size: 0.875rem; margin-bottom: 0.25rem; }
+    .form-group input, .form-group select, .form-group textarea { width: 100%; padding: 0.75rem; background: #0f172a; border: 1px solid #334155; border-radius: 0.5rem; color: #e2e8f0; }
+    .dashboard-hidden { display: none; }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <div class="logo">StreetDrop Merchant</div>
+    <nav class="nav">
+      <a href="/">Home</a>
+      <a href="/admin">Admin</a>
+      <a href="/merchant" class="active">Merchant</a>
+      <a href="/customer">Customer</a>
+      <a href="/driver">Driver</a>
+    </nav>
+  </header>
+
+  <div class="container">
+    <section class="merchant-select">
+      <h3>Select Your Business</h3>
+      <div class="select-row">
+        <select id="merchant-select">
+          <option value="">-- Select Business --</option>
+        </select>
+        <button class="btn btn-secondary" onclick="showRegisterModal()">Register Business</button>
+      </div>
+    </section>
+
+    <div id="dashboard" class="dashboard-hidden">
+      <div class="stats-grid">
+        <div class="stat-card">
+          <h4>Total Orders</h4>
+          <div class="value" id="total-orders">0</div>
+        </div>
+        <div class="stat-card">
+          <h4>Pending</h4>
+          <div class="value" id="pending-orders">0</div>
+        </div>
+        <div class="stat-card">
+          <h4>Completed</h4>
+          <div class="value" id="completed-orders">0</div>
+        </div>
+        <div class="stat-card">
+          <h4>Revenue</h4>
+          <div class="value" id="total-revenue">$0</div>
+        </div>
+      </div>
+
+      <div class="main-content">
+        <div class="orders-section">
+          <div class="orders-header">
+            <h3>Orders</h3>
+            <button class="btn" onclick="showNewOrderModal()">+ New Delivery</button>
+          </div>
+          <div class="tabs">
+            <button class="tab active" data-filter="all">All</button>
+            <button class="tab" data-filter="pending">Pending</button>
+            <button class="tab" data-filter="in_transit">In Transit</button>
+            <button class="tab" data-filter="delivered">Delivered</button>
+          </div>
+          <div id="orders-list"></div>
+        </div>
+
+        <div class="sidebar">
+          <div class="quick-actions">
+            <h3>Quick Actions</h3>
+            <button class="action-btn" onclick="showNewOrderModal()">
+              <div class="action-icon">+</div>
+              <div class="action-text">
+                <h4>New Delivery</h4>
+                <p>Create a new delivery order</p>
+              </div>
+            </button>
+            <button class="action-btn" onclick="loadStats()">
+              <div class="action-icon">↻</div>
+              <div class="action-text">
+                <h4>Refresh Data</h4>
+                <p>Update orders and stats</p>
+              </div>
+            </button>
+          </div>
+
+          <div class="map-section">
+            <h3>Active Drivers</h3>
+            <p>Live locations of available drivers</p>
+            <div id="map"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="register-modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>Register Business</h3>
+        <button class="modal-close" onclick="closeModal('register-modal')">&times;</button>
+      </div>
+      <form id="register-form">
+        <div class="form-group">
+          <label>Business Name</label>
+          <input type="text" name="business_name" required>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Contact Name</label>
+            <input type="text" name="contact_name">
+          </div>
+          <div class="form-group">
+            <label>Business Type</label>
+            <select name="business_type">
+              <option value="restaurant">Restaurant</option>
+              <option value="retail">Retail Store</option>
+              <option value="grocery">Grocery</option>
+              <option value="pharmacy">Pharmacy</option>
+              <option value="other">Other</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Email</label>
+            <input type="email" name="email" required>
+          </div>
+          <div class="form-group">
+            <label>Phone</label>
+            <input type="tel" name="phone">
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Business Address</label>
+          <input type="text" name="address">
+        </div>
+        <button type="submit" class="btn" style="width: 100%;">Register</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal" id="order-modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>Create Delivery</h3>
+        <button class="modal-close" onclick="closeModal('order-modal')">&times;</button>
+      </div>
+      <form id="order-form">
+        <div class="form-row">
+          <div class="form-group">
+            <label>Customer</label>
+            <select name="customer_id" id="customer-select-order">
+              <option value="">-- Select Customer --</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Assign Driver</label>
+            <select name="driver_id" id="driver-select">
+              <option value="">-- Auto Assign --</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Customer Name</label>
+            <input type="text" name="customer_name" required>
+          </div>
+          <div class="form-group">
+            <label>Customer Phone</label>
+            <input type="tel" name="customer_phone">
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Pickup Address</label>
+          <input type="text" name="pickup_address" id="pickup-address" required>
+        </div>
+        <div class="form-group">
+          <label>Dropoff Address</label>
+          <input type="text" name="dropoff_address" required>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Package Size</label>
+            <select name="package_size">
+              <option value="small">Small (< 5 lbs)</option>
+              <option value="medium" selected>Medium (5-20 lbs)</option>
+              <option value="large">Large (20-50 lbs)</option>
+              <option value="extra_large">Extra Large (50+ lbs)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Est. Distance (km)</label>
+            <input type="number" name="distance_km" value="5" min="1" step="0.1">
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Package Description</label>
+          <textarea name="package_description" rows="2" placeholder="Describe the package contents..."></textarea>
+        </div>
+        <div class="form-group">
+          <label>Delivery Notes</label>
+          <textarea name="notes" rows="2" placeholder="Special instructions for the driver..."></textarea>
+        </div>
+        <button type="submit" class="btn" style="width: 100%;">Create Delivery</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    let selectedMerchantId = null;
+    let selectedMerchant = null;
+    let orders = [];
+    let currentFilter = 'all';
+    let map = null;
+    let driverMarkers = {};
+
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+
+    ws.onmessage = (event) => {
+      const data = JSON.parse(event.data);
+      if (data.type === 'delivery_status' || data.type === 'new_delivery') {
+        loadOrders();
+        loadStats();
+      }
+      if (data.type === 'driver_location') {
+        updateDriverMarker(data);
+      }
+    };
+
+    async function loadMerchants() {
+      try {
+        const res = await fetch('/api/merchants');
+        const merchants = await res.json();
+        const select = document.getElementById('merchant-select');
+        select.innerHTML = '<option value="">-- Select Business --</option>' +
+          merchants.map(m => `<option value="${m.id}">${m.business_name}</option>`).join('');
+      } catch (err) {
+        console.error('Failed to load merchants:', err);
+      }
+    }
+
+    document.getElementById('merchant-select').addEventListener('change', async (e) => {
+      selectedMerchantId = e.target.value;
+      if (selectedMerchantId) {
+        const res = await fetch(`/api/merchants/${selectedMerchantId}`);
+        selectedMerchant = await res.json();
+        document.getElementById('dashboard').classList.remove('dashboard-hidden');
+        initMap();
+        loadStats();
+        loadOrders();
+        loadDrivers();
+        loadCustomers();
+        document.getElementById('pickup-address').value = selectedMerchant.address || '';
+      } else {
+        document.getElementById('dashboard').classList.add('dashboard-hidden');
+      }
+    });
+
+    function initMap() {
+      if (!map) {
+        map = L.map('map').setView([40.7128, -74.0060], 12);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+        loadDriverLocations();
+      }
+    }
+
+    async function loadDriverLocations() {
+      try {
+        const res = await fetch('/api/locations/latest');
+        const locations = await res.json();
+        locations.forEach(loc => updateDriverMarker({
+          driverId: loc.driver_id,
+          latitude: parseFloat(loc.latitude),
+          longitude: parseFloat(loc.longitude)
+        }));
+      } catch (err) {
+        console.error('Failed to load driver locations:', err);
+      }
+    }
+
+    function updateDriverMarker(data) {
+      if (!map) return;
+      if (driverMarkers[data.driverId]) {
+        driverMarkers[data.driverId].setLatLng([data.latitude, data.longitude]);
+      } else {
+        const marker = L.marker([data.latitude, data.longitude]).addTo(map);
+        driverMarkers[data.driverId] = marker;
+      }
+    }
+
+    async function loadStats() {
+      if (!selectedMerchantId) return;
+      try {
+        const res = await fetch(`/api/merchants/${selectedMerchantId}/stats`);
+        const stats = await res.json();
+        document.getElementById('total-orders').textContent = stats.totalOrders;
+        document.getElementById('pending-orders').textContent = stats.pendingOrders;
+        document.getElementById('completed-orders').textContent = stats.completedOrders;
+        document.getElementById('total-revenue').textContent = `$${stats.totalRevenue.toFixed(2)}`;
+      } catch (err) {
+        console.error('Failed to load stats:', err);
+      }
+    }
+
+    async function loadOrders() {
+      if (!selectedMerchantId) return;
+      try {
+        const res = await fetch(`/api/merchants/${selectedMerchantId}/deliveries`);
+        orders = await res.json();
+        renderOrders();
+      } catch (err) {
+        console.error('Failed to load orders:', err);
+      }
+    }
+
+    async function loadDrivers() {
+      try {
+        const res = await fetch('/api/drivers');
+        const drivers = await res.json();
+        const select = document.getElementById('driver-select');
+        select.innerHTML = '<option value="">-- Auto Assign --</option>' +
+          drivers.map(d => `<option value="${d.id}">${d.name} (${d.status})</option>`).join('');
+      } catch (err) {
+        console.error('Failed to load drivers:', err);
+      }
+    }
+
+    async function loadCustomers() {
+      try {
+        const res = await fetch('/api/customers');
+        const customers = await res.json();
+        const select = document.getElementById('customer-select-order');
+        select.innerHTML = '<option value="">-- Select Customer --</option>' +
+          customers.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+      } catch (err) {
+        console.error('Failed to load customers:', err);
+      }
+    }
+
+    function renderOrders() {
+      const container = document.getElementById('orders-list');
+      let filtered = orders;
+      if (currentFilter !== 'all') {
+        filtered = orders.filter(o => o.status === currentFilter);
+      }
+      if (filtered.length === 0) {
+        container.innerHTML = '<div class="empty-state">No orders found</div>';
+        return;
+      }
+      container.innerHTML = filtered.map(o => `
+        <div class="order-card">
+          <div class="order-header">
+            <span class="tracking-code">${o.tracking_code || 'Processing...'}</span>
+            <span class="status-badge ${o.status}">${o.status.replace('_', ' ')}</span>
+          </div>
+          <div class="order-details">
+            <p><strong>Customer:</strong> ${o.customer_name || o.customer_name_full || 'N/A'}</p>
+            <p><strong>Driver:</strong> ${o.driver_name || 'Not Assigned'}</p>
+            <p><strong>Pickup:</strong> ${o.pickup_address}</p>
+            <p><strong>Dropoff:</strong> ${o.dropoff_address}</p>
+          </div>
+          <div class="order-footer">
+            <span class="order-amount">$${parseFloat(o.total_amount || 0).toFixed(2)}</span>
+            <span style="color: #64748b; font-size: 0.875rem;">${new Date(o.created_at).toLocaleDateString()}</span>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    document.querySelectorAll('.tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+        tab.classList.add('active');
+        currentFilter = tab.dataset.filter;
+        renderOrders();
+      });
+    });
+
+    function showRegisterModal() {
+      document.getElementById('register-modal').classList.add('active');
+    }
+
+    function showNewOrderModal() {
+      document.getElementById('order-modal').classList.add('active');
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.remove('active');
+    }
+
+    document.getElementById('register-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const formData = new FormData(e.target);
+      const data = Object.fromEntries(formData);
+      try {
+        await fetch('/api/merchants', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data)
+        });
+        closeModal('register-modal');
+        e.target.reset();
+        loadMerchants();
+      } catch (err) {
+        console.error('Failed to register:', err);
+      }
+    });
+
+    document.getElementById('order-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const formData = new FormData(e.target);
+      const data = Object.fromEntries(formData);
+      data.merchant_id = selectedMerchantId;
+      if (!data.driver_id) delete data.driver_id;
+      if (!data.customer_id) delete data.customer_id;
+      try {
+        await fetch('/api/deliveries', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data)
+        });
+        closeModal('order-modal');
+        e.target.reset();
+        if (selectedMerchant) {
+          document.getElementById('pickup-address').value = selectedMerchant.address || '';
+        }
+        loadOrders();
+        loadStats();
+      } catch (err) {
+        console.error('Failed to create order:', err);
+      }
+    });
+
+    loadMerchants();
+  </script>
+</body>
+</html>

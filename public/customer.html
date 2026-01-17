@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Customer Portal - StreetDrop</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0f172a; color: #e2e8f0; min-height: 100vh; }
+    .header { background: #1e293b; padding: 1rem 2rem; border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; }
+    .logo { font-size: 1.25rem; font-weight: 700; color: #22d3ee; }
+    .nav { display: flex; gap: 1rem; }
+    .nav a { color: #94a3b8; text-decoration: none; padding: 0.5rem 1rem; border-radius: 0.5rem; }
+    .nav a:hover, .nav a.active { background: #334155; color: #22d3ee; }
+    .container { max-width: 1200px; margin: 0 auto; padding: 2rem; }
+    .welcome-section { background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%); border-radius: 1rem; padding: 2rem; margin-bottom: 2rem; border: 1px solid #334155; }
+    .welcome-section h1 { font-size: 1.75rem; margin-bottom: 0.5rem; background: linear-gradient(135deg, #22d3ee 0%, #818cf8 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    .welcome-section p { color: #94a3b8; }
+    .customer-select { background: #1e293b; border-radius: 1rem; padding: 1.5rem; margin-bottom: 2rem; border: 1px solid #334155; }
+    .customer-select h3 { margin-bottom: 1rem; }
+    .select-row { display: flex; gap: 1rem; align-items: center; }
+    .customer-select select { flex: 1; padding: 0.75rem; background: #0f172a; border: 1px solid #334155; border-radius: 0.5rem; color: #e2e8f0; font-size: 1rem; }
+    .btn { background: linear-gradient(135deg, #22d3ee 0%, #818cf8 100%); color: #0f172a; font-weight: 600; padding: 0.75rem 1.5rem; border: none; border-radius: 0.5rem; cursor: pointer; font-size: 1rem; }
+    .btn:hover { opacity: 0.9; }
+    .btn-secondary { background: #334155; color: #e2e8f0; }
+    .track-section { background: #1e293b; border-radius: 1rem; padding: 1.5rem; margin-bottom: 2rem; border: 1px solid #334155; }
+    .track-section h3 { margin-bottom: 1rem; }
+    .track-input { display: flex; gap: 1rem; }
+    .track-input input { flex: 1; padding: 0.75rem; background: #0f172a; border: 1px solid #334155; border-radius: 0.5rem; color: #e2e8f0; font-size: 1rem; text-transform: uppercase; }
+    .deliveries-section { background: #1e293b; border-radius: 1rem; padding: 1.5rem; border: 1px solid #334155; }
+    .deliveries-section h3 { margin-bottom: 1rem; }
+    .delivery-card { background: #0f172a; border-radius: 0.75rem; padding: 1.25rem; margin-bottom: 1rem; border: 1px solid #334155; }
+    .delivery-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
+    .tracking-code { font-family: monospace; font-size: 1.1rem; color: #22d3ee; background: #334155; padding: 0.25rem 0.5rem; border-radius: 0.25rem; }
+    .status-badge { font-size: 0.75rem; padding: 0.25rem 0.75rem; border-radius: 1rem; font-weight: 600; }
+    .status-badge.pending { background: #854d0e; color: #fbbf24; }
+    .status-badge.assigned { background: #1e40af; color: #60a5fa; }
+    .status-badge.picked_up { background: #6b21a8; color: #c084fc; }
+    .status-badge.in_transit { background: #0891b2; color: #22d3ee; }
+    .status-badge.delivered { background: #166534; color: #22c55e; }
+    .delivery-info { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem; margin-bottom: 1rem; }
+    .info-item { }
+    .info-item label { display: block; color: #64748b; font-size: 0.75rem; margin-bottom: 0.25rem; }
+    .info-item p { color: #e2e8f0; }
+    .delivery-timeline { border-top: 1px solid #334155; padding-top: 1rem; margin-top: 1rem; }
+    .timeline-step { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.5rem; }
+    .timeline-dot { width: 12px; height: 12px; border-radius: 50%; background: #334155; }
+    .timeline-dot.active { background: #22d3ee; }
+    .timeline-dot.completed { background: #22c55e; }
+    .timeline-text { color: #94a3b8; font-size: 0.875rem; }
+    .timeline-text.active { color: #22d3ee; }
+    .timeline-text.completed { color: #22c55e; }
+    #map { height: 300px; border-radius: 0.5rem; margin-top: 1rem; display: none; }
+    .rating-section { border-top: 1px solid #334155; padding-top: 1rem; margin-top: 1rem; }
+    .stars { display: flex; gap: 0.25rem; cursor: pointer; }
+    .star { font-size: 1.5rem; color: #334155; transition: color 0.2s; }
+    .star.active, .star:hover { color: #fbbf24; }
+    .empty-state { text-align: center; padding: 3rem; color: #64748b; }
+    .modal { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.8); justify-content: center; align-items: center; z-index: 1000; }
+    .modal.active { display: flex; }
+    .modal-content { background: #1e293b; padding: 2rem; border-radius: 1rem; width: 100%; max-width: 500px; border: 1px solid #334155; }
+    .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
+    .modal-header h3 { color: #e2e8f0; }
+    .modal-close { background: none; border: none; color: #94a3b8; font-size: 1.5rem; cursor: pointer; }
+    .form-group { margin-bottom: 1rem; }
+    .form-group label { display: block; color: #94a3b8; font-size: 0.875rem; margin-bottom: 0.25rem; }
+    .form-group input, .form-group textarea { width: 100%; padding: 0.75rem; background: #0f172a; border: 1px solid #334155; border-radius: 0.5rem; color: #e2e8f0; }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <div class="logo">StreetDrop Customer</div>
+    <nav class="nav">
+      <a href="/">Home</a>
+      <a href="/admin">Admin</a>
+      <a href="/merchant">Merchant</a>
+      <a href="/customer" class="active">Customer</a>
+      <a href="/driver">Driver</a>
+    </nav>
+  </header>
+
+  <div class="container">
+    <section class="welcome-section">
+      <h1>Welcome to StreetDrop</h1>
+      <p>Track your deliveries in real-time and stay updated on every step of the journey.</p>
+    </section>
+
+    <section class="track-section">
+      <h3>Track a Delivery</h3>
+      <div class="track-input">
+        <input type="text" id="tracking-code-input" placeholder="Enter tracking code (e.g., SD12345678)">
+        <button class="btn" onclick="trackDelivery()">Track</button>
+      </div>
+    </section>
+
+    <section class="customer-select">
+      <h3>Your Profile</h3>
+      <div class="select-row">
+        <select id="customer-select">
+          <option value="">-- Select Your Profile --</option>
+        </select>
+        <button class="btn btn-secondary" onclick="showRegisterModal()">New Customer</button>
+      </div>
+    </section>
+
+    <section class="deliveries-section" id="deliveries-section" style="display: none;">
+      <h3>Your Deliveries</h3>
+      <div id="deliveries-list"></div>
+    </section>
+
+    <div id="tracking-result" style="display: none;"></div>
+  </div>
+
+  <div class="modal" id="register-modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>Create Account</h3>
+        <button class="modal-close" onclick="closeModal('register-modal')">&times;</button>
+      </div>
+      <form id="register-form">
+        <div class="form-group">
+          <label>Full Name</label>
+          <input type="text" name="name" required>
+        </div>
+        <div class="form-group">
+          <label>Email</label>
+          <input type="email" name="email" required>
+        </div>
+        <div class="form-group">
+          <label>Phone</label>
+          <input type="tel" name="phone">
+        </div>
+        <div class="form-group">
+          <label>Address</label>
+          <input type="text" name="address">
+        </div>
+        <button type="submit" class="btn" style="width: 100%;">Create Account</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    let selectedCustomerId = null;
+    let deliveries = [];
+    let trackingMap = null;
+
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+
+    ws.onmessage = (event) => {
+      const data = JSON.parse(event.data);
+      if (data.type === 'delivery_status') {
+        loadDeliveries();
+      }
+    };
+
+    async function loadCustomers() {
+      try {
+        const res = await fetch('/api/customers');
+        const customers = await res.json();
+        const select = document.getElementById('customer-select');
+        select.innerHTML = '<option value="">-- Select Your Profile --</option>' +
+          customers.map(c => `<option value="${c.id}">${c.name} (${c.email})</option>`).join('');
+      } catch (err) {
+        console.error('Failed to load customers:', err);
+      }
+    }
+
+    document.getElementById('customer-select').addEventListener('change', (e) => {
+      selectedCustomerId = e.target.value;
+      if (selectedCustomerId) {
+        document.getElementById('deliveries-section').style.display = 'block';
+        loadDeliveries();
+      } else {
+        document.getElementById('deliveries-section').style.display = 'none';
+      }
+    });
+
+    async function loadDeliveries() {
+      if (!selectedCustomerId) return;
+      try {
+        const res = await fetch(`/api/customers/${selectedCustomerId}/deliveries`);
+        deliveries = await res.json();
+        renderDeliveries();
+      } catch (err) {
+        console.error('Failed to load deliveries:', err);
+      }
+    }
+
+    function getStatusSteps(status) {
+      const steps = ['pending', 'assigned', 'picked_up', 'in_transit', 'delivered'];
+      const currentIndex = steps.indexOf(status);
+      return steps.map((step, i) => ({
+        name: step.replace('_', ' ').replace(/\b\w/g, l => l.toUpperCase()),
+        status: i < currentIndex ? 'completed' : i === currentIndex ? 'active' : 'pending'
+      }));
+    }
+
+    function renderDeliveries() {
+      const container = document.getElementById('deliveries-list');
+      if (deliveries.length === 0) {
+        container.innerHTML = '<div class="empty-state">No deliveries yet. Your orders will appear here once a merchant creates a delivery for you.</div>';
+        return;
+      }
+      container.innerHTML = deliveries.map(d => {
+        const steps = getStatusSteps(d.status);
+        return `
+          <div class="delivery-card">
+            <div class="delivery-header">
+              <span class="tracking-code">${d.tracking_code || 'N/A'}</span>
+              <span class="status-badge ${d.status}">${d.status.replace('_', ' ')}</span>
+            </div>
+            <div class="delivery-info">
+              <div class="info-item">
+                <label>From</label>
+                <p>${d.merchant_name || 'Unknown Merchant'}</p>
+              </div>
+              <div class="info-item">
+                <label>Driver</label>
+                <p>${d.driver_name || 'Not Assigned'}</p>
+              </div>
+              <div class="info-item">
+                <label>Pickup</label>
+                <p>${d.pickup_address}</p>
+              </div>
+              <div class="info-item">
+                <label>Dropoff</label>
+                <p>${d.dropoff_address}</p>
+              </div>
+            </div>
+            <div class="delivery-timeline">
+              ${steps.map(s => `
+                <div class="timeline-step">
+                  <div class="timeline-dot ${s.status}"></div>
+                  <span class="timeline-text ${s.status}">${s.name}</span>
+                </div>
+              `).join('')}
+            </div>
+            ${d.status === 'delivered' && !d.driver_rating ? `
+              <div class="rating-section">
+                <p style="margin-bottom: 0.5rem; color: #94a3b8;">Rate your delivery:</p>
+                <div class="stars" data-delivery-id="${d.id}">
+                  ${[1,2,3,4,5].map(n => `<span class="star" data-rating="${n}">★</span>`).join('')}
+                </div>
+              </div>
+            ` : d.driver_rating ? `
+              <div class="rating-section">
+                <p style="color: #94a3b8;">Your rating: ${'★'.repeat(d.driver_rating)}${'☆'.repeat(5 - d.driver_rating)}</p>
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('');
+
+      document.querySelectorAll('.stars').forEach(stars => {
+        stars.querySelectorAll('.star').forEach(star => {
+          star.addEventListener('click', async () => {
+            const deliveryId = stars.dataset.deliveryId;
+            const rating = parseInt(star.dataset.rating);
+            await rateDelivery(deliveryId, rating);
+          });
+          star.addEventListener('mouseenter', () => {
+            const rating = parseInt(star.dataset.rating);
+            stars.querySelectorAll('.star').forEach((s, i) => {
+              s.classList.toggle('active', i < rating);
+            });
+          });
+        });
+        stars.addEventListener('mouseleave', () => {
+          stars.querySelectorAll('.star').forEach(s => s.classList.remove('active'));
+        });
+      });
+    }
+
+    async function rateDelivery(deliveryId, rating) {
+      try {
+        await fetch(`/api/deliveries/${deliveryId}/rate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rating })
+        });
+        loadDeliveries();
+      } catch (err) {
+        console.error('Failed to rate delivery:', err);
+      }
+    }
+
+    async function trackDelivery() {
+      const code = document.getElementById('tracking-code-input').value.trim().toUpperCase();
+      if (!code) {
+        alert('Please enter a tracking code');
+        return;
+      }
+      try {
+        const res = await fetch(`/api/deliveries/track/${code}`);
+        if (!res.ok) {
+          alert('Delivery not found');
+          return;
+        }
+        const delivery = await res.json();
+        showTrackingResult(delivery);
+      } catch (err) {
+        console.error('Failed to track delivery:', err);
+      }
+    }
+
+    function showTrackingResult(d) {
+      const container = document.getElementById('tracking-result');
+      const steps = getStatusSteps(d.status);
+      container.style.display = 'block';
+      container.innerHTML = `
+        <section class="deliveries-section" style="margin-top: 2rem;">
+          <h3>Tracking Result</h3>
+          <div class="delivery-card">
+            <div class="delivery-header">
+              <span class="tracking-code">${d.tracking_code}</span>
+              <span class="status-badge ${d.status}">${d.status.replace('_', ' ')}</span>
+            </div>
+            <div class="delivery-info">
+              <div class="info-item">
+                <label>Merchant</label>
+                <p>${d.merchant_name || 'Unknown'}</p>
+              </div>
+              <div class="info-item">
+                <label>Driver</label>
+                <p>${d.driver_name || 'Not Assigned'}</p>
+              </div>
+              <div class="info-item">
+                <label>Pickup</label>
+                <p>${d.pickup_address}</p>
+              </div>
+              <div class="info-item">
+                <label>Dropoff</label>
+                <p>${d.dropoff_address}</p>
+              </div>
+            </div>
+            <div class="delivery-timeline">
+              ${steps.map(s => `
+                <div class="timeline-step">
+                  <div class="timeline-dot ${s.status}"></div>
+                  <span class="timeline-text ${s.status}">${s.name}</span>
+                </div>
+              `).join('')}
+            </div>
+            ${d.driver_location ? `<div id="tracking-map" style="height: 300px; border-radius: 0.5rem; margin-top: 1rem;"></div>` : ''}
+          </div>
+        </section>
+      `;
+
+      if (d.driver_location) {
+        setTimeout(() => {
+          const map = L.map('tracking-map').setView([parseFloat(d.driver_location.latitude), parseFloat(d.driver_location.longitude)], 15);
+          L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+          L.marker([parseFloat(d.driver_location.latitude), parseFloat(d.driver_location.longitude)])
+            .addTo(map)
+            .bindPopup(`Driver: ${d.driver_name}`)
+            .openPopup();
+        }, 100);
+      }
+    }
+
+    function showRegisterModal() {
+      document.getElementById('register-modal').classList.add('active');
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.remove('active');
+    }
+
+    document.getElementById('register-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const formData = new FormData(e.target);
+      const data = Object.fromEntries(formData);
+      try {
+        await fetch('/api/customers', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data)
+        });
+        closeModal('register-modal');
+        e.target.reset();
+        loadCustomers();
+      } catch (err) {
+        console.error('Failed to register:', err);
+      }
+    });
+
+    loadCustomers();
+  </script>
+</body>
+</html>
