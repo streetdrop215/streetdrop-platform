@@ -4,12 +4,38 @@ const path = require('path');
 const { WebSocketServer, WebSocket } = require('ws');
 const { v4: uuidv4 } = require('uuid');
 const { pool, initDatabase } = require('./db');
+const { runMigrations } = require('stripe-replit-sync');
+const { getStripeSync, getUncachableStripeClient, getStripePublishableKey } = require('./stripeClient');
+const { WebhookHandlers } = require('./webhookHandlers');
 
 const app = express();
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
 
 const PORT = 5000;
+
+app.post(
+  '/api/stripe/webhook',
+  express.raw({ type: 'application/json' }),
+  async (req, res) => {
+    const signature = req.headers['stripe-signature'];
+    if (!signature) {
+      return res.status(400).json({ error: 'Missing stripe-signature' });
+    }
+    try {
+      const sig = Array.isArray(signature) ? signature[0] : signature;
+      if (!Buffer.isBuffer(req.body)) {
+        console.error('Webhook error: req.body is not a Buffer');
+        return res.status(500).json({ error: 'Webhook processing error' });
+      }
+      await WebhookHandlers.processWebhook(req.body, sig);
+      res.status(200).json({ received: true });
+    } catch (error) {
+      console.error('Webhook error:', error.message);
+      res.status(400).json({ error: 'Webhook processing error' });
+    }
+  }
+);
 
 app.use(express.json());
 app.use(express.static(path.join(__dirname, '../public')));
@@ -539,9 +565,158 @@ app.get('/health', (req, res) => {
   res.json({ status: 'healthy', timestamp: new Date().toISOString() });
 });
 
+async function initStripe() {
+  const databaseUrl = process.env.DATABASE_URL;
+  if (!databaseUrl) {
+    console.log('DATABASE_URL not found, skipping Stripe initialization');
+    return;
+  }
+
+  try {
+    console.log('Initializing Stripe schema...');
+    await runMigrations({ 
+      databaseUrl,
+      schema: 'stripe'
+    });
+    console.log('Stripe schema ready');
+
+    const stripeSync = await getStripeSync();
+
+    console.log('Setting up managed webhook...');
+    const webhookBaseUrl = `https://${process.env.REPLIT_DOMAINS?.split(',')[0]}`;
+    try {
+      const result = await stripeSync.findOrCreateManagedWebhook(
+        `${webhookBaseUrl}/api/stripe/webhook`
+      );
+      if (result && result.webhook) {
+        console.log(`Webhook configured: ${result.webhook.url}`);
+      } else {
+        console.log('Webhook setup completed');
+      }
+    } catch (webhookErr) {
+      console.log('Webhook setup skipped:', webhookErr.message);
+    }
+
+    console.log('Syncing Stripe data...');
+    stripeSync.syncBackfill()
+      .then(() => console.log('Stripe data synced'))
+      .catch((err) => console.error('Error syncing Stripe data:', err));
+  } catch (error) {
+    console.error('Stripe initialization error:', error.message);
+  }
+}
+
+app.get('/api/stripe/products', async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT p.*, pr.id as price_id, pr.unit_amount, pr.currency
+      FROM stripe.products p
+      LEFT JOIN stripe.prices pr ON pr.product = p.id AND pr.active = true
+      WHERE p.active = true
+    `);
+    
+    const productsMap = new Map();
+    for (const row of result.rows) {
+      if (!productsMap.has(row.id)) {
+        productsMap.set(row.id, {
+          id: row.id,
+          name: row.name,
+          description: row.description,
+          metadata: row.metadata,
+          prices: []
+        });
+      }
+      if (row.price_id) {
+        productsMap.get(row.id).prices.push({
+          id: row.price_id,
+          unit_amount: row.unit_amount,
+          currency: row.currency
+        });
+      }
+    }
+    
+    res.json({ data: Array.from(productsMap.values()) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/stripe/publishable-key', async (req, res) => {
+  try {
+    const publishableKey = await getStripePublishableKey();
+    res.json({ publishableKey });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/stripe/checkout', async (req, res) => {
+  try {
+    const { deliveryId, customerId } = req.body;
+    
+    const delivery = await pool.query('SELECT * FROM deliveries WHERE id = $1', [deliveryId]);
+    if (delivery.rows.length === 0) {
+      return res.status(404).json({ error: 'Delivery not found' });
+    }
+    
+    const d = delivery.rows[0];
+    const stripe = await getUncachableStripeClient();
+    
+    let stripeCustomerId = null;
+    if (customerId) {
+      const customer = await pool.query('SELECT * FROM customers WHERE id = $1', [customerId]);
+      if (customer.rows.length > 0 && customer.rows[0].stripe_customer_id) {
+        stripeCustomerId = customer.rows[0].stripe_customer_id;
+      } else if (customer.rows.length > 0) {
+        const stripeCustomer = await stripe.customers.create({
+          email: customer.rows[0].email,
+          name: customer.rows[0].name,
+          metadata: { customerId: customer.rows[0].id }
+        });
+        await pool.query('UPDATE customers SET stripe_customer_id = $1 WHERE id = $2', 
+          [stripeCustomer.id, customerId]);
+        stripeCustomerId = stripeCustomer.id;
+      }
+    }
+    
+    const amount = Math.round((d.total_amount || d.delivery_fee || 10) * 100);
+    const baseUrl = `https://${process.env.REPLIT_DOMAINS?.split(',')[0]}`;
+    
+    const sessionParams = {
+      payment_method_types: ['card'],
+      line_items: [{
+        price_data: {
+          currency: 'usd',
+          product_data: {
+            name: `Delivery ${d.tracking_code || d.id}`,
+            description: `From ${d.pickup_address} to ${d.dropoff_address}`
+          },
+          unit_amount: amount
+        },
+        quantity: 1
+      }],
+      mode: 'payment',
+      success_url: `${baseUrl}/customer?payment=success&delivery=${d.id}`,
+      cancel_url: `${baseUrl}/customer?payment=cancelled`,
+      metadata: { deliveryId: d.id }
+    };
+    
+    if (stripeCustomerId) {
+      sessionParams.customer = stripeCustomerId;
+    }
+    
+    const session = await stripe.checkout.sessions.create(sessionParams);
+    res.json({ url: session.url });
+  } catch (err) {
+    console.error('Checkout error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 async function start() {
   try {
     await initDatabase();
+    await initStripe();
     server.listen(PORT, '0.0.0.0', () => {
       console.log(`StreetDrop Platform running on http://0.0.0.0:${PORT}`);
     });
