@@ -1,9 +1,11 @@
 {
-  "name": "workspace",
+  "name": "streetdrop-platform",
   "version": "1.0.0",
-  "description": "StreeDrop backend engine,payments,automation,dispatch,admin API",
-  "main": "index.js",
+  "description": "StreetDrop backend engine, payments, automation, dispatch, admin API",
+  "main": "src/index.js",
   "scripts": {
+    "start": "node src/index.js",
+    "dev": "node src/index.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],
