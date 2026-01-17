@@ -1,6 +1,9 @@
 const express = require('express');
 const http = require('http');
 const path = require('path');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+const { body, param, query, validationResult } = require('express-validator');
 const { WebSocketServer, WebSocket } = require('ws');
 const { v4: uuidv4 } = require('uuid');
 const jwt = require('jsonwebtoken');
@@ -13,11 +16,97 @@ const { WebhookHandlers } = require('./webhookHandlers');
 const JWT_SECRET = process.env.JWT_SECRET;
 const ADMIN_API_KEY = process.env.ADMIN_API_KEY;
 
+if (!JWT_SECRET) {
+  console.error('FATAL: JWT_SECRET environment variable is required');
+  process.exit(1);
+}
+
+if (!ADMIN_API_KEY) {
+  console.error('WARNING: ADMIN_API_KEY not set - admin endpoints will be inaccessible');
+}
+
+const loginAttempts = new Map();
+const LOGIN_ATTEMPT_LIMIT = 5;
+const LOGIN_LOCKOUT_TIME = 15 * 60 * 1000;
+
+function checkLoginAttempts(email) {
+  const attempts = loginAttempts.get(email);
+  if (!attempts) return true;
+  if (Date.now() - attempts.lastAttempt > LOGIN_LOCKOUT_TIME) {
+    loginAttempts.delete(email);
+    return true;
+  }
+  return attempts.count < LOGIN_ATTEMPT_LIMIT;
+}
+
+function recordFailedLogin(email) {
+  const attempts = loginAttempts.get(email) || { count: 0, lastAttempt: Date.now() };
+  attempts.count++;
+  attempts.lastAttempt = Date.now();
+  loginAttempts.set(email, attempts);
+}
+
+function clearLoginAttempts(email) {
+  loginAttempts.delete(email);
+}
+
 const app = express();
+app.set('trust proxy', 1);
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
 
 const PORT = 5000;
+
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'", "'unsafe-inline'", "https://unpkg.com", "https://js.stripe.com"],
+      styleSrc: ["'self'", "'unsafe-inline'", "https://unpkg.com"],
+      imgSrc: ["'self'", "data:", "https:", "blob:"],
+      connectSrc: ["'self'", "wss:", "ws:", "https://api.stripe.com"],
+      frameSrc: ["'self'", "https://js.stripe.com"],
+      fontSrc: ["'self'", "https://fonts.gstatic.com"],
+    },
+  },
+  crossOriginEmbedderPolicy: false,
+  crossOriginOpenerPolicy: false,
+}));
+
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('X-XSS-Protection', '1; mode=block');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'geolocation=(self)');
+  next();
+});
+
+const generalLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 1000,
+  message: { error: 'Too many requests, please try again later' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: { error: 'Too many authentication attempts, please try again later' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const strictLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 10,
+  message: { error: 'Rate limit exceeded, please slow down' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+app.use(generalLimiter);
 
 app.post(
   '/api/stripe/webhook',
@@ -42,8 +131,12 @@ app.post(
   }
 );
 
-app.use(express.json());
-app.use(express.static(path.join(__dirname, '../public')));
+app.use(express.json({ limit: '10kb' }));
+app.use(express.static(path.join(__dirname, '../public'), {
+  setHeaders: (res) => {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  }
+}));
 
 function generateToken(userId, userType) {
   return jwt.sign({ userId, userType }, JWT_SECRET, { expiresIn: '7d' });
@@ -104,7 +197,23 @@ function adminAuth(req, res, next) {
   }
 }
 
-app.post('/api/auth/register', async (req, res) => {
+const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const phoneRegex = /^[\d\s\-+()]{7,20}$/;
+
+function validateEmail(email) {
+  return email && typeof email === 'string' && emailRegex.test(email.trim());
+}
+
+function validatePassword(password) {
+  return password && typeof password === 'string' && password.length >= 8;
+}
+
+function sanitizeInput(input) {
+  if (typeof input !== 'string') return input;
+  return input.trim().slice(0, 500);
+}
+
+app.post('/api/auth/register', authLimiter, async (req, res) => {
   try {
     const { email, password, name, phone, userType, ...extraFields } = req.body;
     
@@ -112,39 +221,57 @@ app.post('/api/auth/register', async (req, res) => {
       return res.status(400).json({ error: 'Email, password, and name are required' });
     }
     
+    if (!validateEmail(email)) {
+      return res.status(400).json({ error: 'Invalid email format' });
+    }
+    
+    if (!validatePassword(password)) {
+      return res.status(400).json({ error: 'Password must be at least 8 characters' });
+    }
+    
+    if (phone && !phoneRegex.test(phone)) {
+      return res.status(400).json({ error: 'Invalid phone number format' });
+    }
+    
     if (!['customer', 'merchant', 'driver'].includes(userType)) {
       return res.status(400).json({ error: 'Invalid user type' });
     }
     
-    const passwordHash = await bcrypt.hash(password, 10);
+    const normalizedEmail = email.toLowerCase().trim();
+    const sanitizedName = sanitizeInput(name);
+    const sanitizedPhone = phone ? sanitizeInput(phone) : null;
+    
+    const passwordHash = await bcrypt.hash(password, 12);
     let result;
     
     if (userType === 'customer') {
-      const existing = await pool.query('SELECT id FROM customers WHERE email = $1', [email]);
+      const existing = await pool.query('SELECT id FROM customers WHERE email = $1', [normalizedEmail]);
       if (existing.rows.length > 0) {
         return res.status(409).json({ error: 'Email already registered' });
       }
       result = await pool.query(
         'INSERT INTO customers (name, email, phone, address, password_hash) VALUES ($1, $2, $3, $4, $5) RETURNING id, name, email, phone, address',
-        [name, email, phone, extraFields.address, passwordHash]
+        [sanitizedName, normalizedEmail, sanitizedPhone, sanitizeInput(extraFields.address), passwordHash]
       );
     } else if (userType === 'merchant') {
-      const existing = await pool.query('SELECT id FROM merchants WHERE email = $1', [email]);
+      const existing = await pool.query('SELECT id FROM merchants WHERE email = $1', [normalizedEmail]);
       if (existing.rows.length > 0) {
         return res.status(409).json({ error: 'Email already registered' });
       }
       result = await pool.query(
         'INSERT INTO merchants (business_name, contact_name, email, phone, address, business_type, password_hash) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, business_name, contact_name, email, phone, address, business_type',
-        [extraFields.business_name || name, name, email, phone, extraFields.address, extraFields.business_type, passwordHash]
+        [sanitizeInput(extraFields.business_name) || sanitizedName, sanitizedName, normalizedEmail, sanitizedPhone, sanitizeInput(extraFields.address), sanitizeInput(extraFields.business_type), passwordHash]
       );
     } else if (userType === 'driver') {
-      const existing = await pool.query('SELECT id FROM drivers WHERE email = $1', [email]);
+      const existing = await pool.query('SELECT id FROM drivers WHERE email = $1', [normalizedEmail]);
       if (existing.rows.length > 0) {
         return res.status(409).json({ error: 'Email already registered' });
       }
+      const validVehicleTypes = ['walking', 'bicycle', 'scooter', 'skateboard', 'motorcycle', 'car', 'van', 'suv', 'truck', 'rideshare', 'rental'];
+      const vehicleType = validVehicleTypes.includes(extraFields.vehicle_type) ? extraFields.vehicle_type : 'car';
       result = await pool.query(
         'INSERT INTO drivers (name, email, phone, vehicle_type, license_plate, password_hash) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, name, email, phone, vehicle_type, license_plate, status',
-        [name, email, phone, extraFields.vehicle_type, extraFields.license_plate, passwordHash]
+        [sanitizedName, normalizedEmail, sanitizedPhone, vehicleType, sanitizeInput(extraFields.license_plate), passwordHash]
       );
     }
     
@@ -158,12 +285,18 @@ app.post('/api/auth/register', async (req, res) => {
   }
 });
 
-app.post('/api/auth/login', async (req, res) => {
+app.post('/api/auth/login', authLimiter, async (req, res) => {
   try {
     const { email, password, userType } = req.body;
     
     if (!email || !password || !userType) {
       return res.status(400).json({ error: 'Email, password, and userType are required' });
+    }
+    
+    const normalizedEmail = email.toLowerCase().trim();
+    
+    if (!checkLoginAttempts(normalizedEmail)) {
+      return res.status(429).json({ error: 'Account temporarily locked due to too many failed attempts. Try again in 15 minutes.' });
     }
     
     let table, selectFields;
@@ -180,9 +313,10 @@ app.post('/api/auth/login', async (req, res) => {
       return res.status(400).json({ error: 'Invalid user type' });
     }
     
-    const result = await pool.query(`SELECT ${selectFields} FROM ${table} WHERE email = $1`, [email]);
+    const result = await pool.query(`SELECT ${selectFields} FROM ${table} WHERE email = $1`, [normalizedEmail]);
     
     if (result.rows.length === 0) {
+      recordFailedLogin(normalizedEmail);
       return res.status(401).json({ error: 'Invalid email or password' });
     }
     
@@ -194,16 +328,18 @@ app.post('/api/auth/login', async (req, res) => {
     
     const validPassword = await bcrypt.compare(password, user.password_hash);
     if (!validPassword) {
+      recordFailedLogin(normalizedEmail);
       return res.status(401).json({ error: 'Invalid email or password' });
     }
     
+    clearLoginAttempts(normalizedEmail);
     delete user.password_hash;
     const token = generateToken(user.id, userType);
     
     res.json({ user: { ...user, userType }, token });
   } catch (err) {
     console.error('Login error:', err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'An error occurred during login' });
   }
 });
 
@@ -237,7 +373,7 @@ app.get('/api/auth/me', authenticateToken, async (req, res) => {
   }
 });
 
-app.post('/api/auth/admin-login', async (req, res) => {
+app.post('/api/auth/admin-login', strictLimiter, async (req, res) => {
   try {
     const { apiKey } = req.body;
     
@@ -331,20 +467,68 @@ async function createNotification(userId, userType, title, message, deliveryId =
   }
 }
 
-wss.on('connection', (ws) => {
+function verifyWsToken(token) {
+  try {
+    return jwt.verify(token, JWT_SECRET);
+  } catch (err) {
+    return null;
+  }
+}
+
+wss.on('connection', (ws, req) => {
   const clientId = uuidv4();
   ws.clientId = clientId;
   ws.isAdmin = false;
+  ws.isAuthenticated = false;
+  ws.userId = null;
+  ws.userType = null;
   ws.trackingCode = null;
   ws.subscribedDriverId = null;
+  
+  const url = new URL(req.url, `http://${req.headers.host}`);
+  const token = url.searchParams.get('token');
+  
+  if (token) {
+    const decoded = verifyWsToken(token);
+    if (decoded) {
+      ws.isAuthenticated = true;
+      ws.userId = decoded.userId;
+      ws.userType = decoded.userType;
+      if (decoded.userType === 'admin') {
+        ws.isAdmin = true;
+      }
+    }
+  }
+  
   connectedClients.set(clientId, ws);
-  console.log(`Client connected: ${clientId}`);
+  console.log(`Client connected: ${clientId} (authenticated: ${ws.isAuthenticated})`);
 
   ws.on('message', async (data) => {
     try {
       const message = JSON.parse(data);
       
+      if (message.type === 'authenticate') {
+        const decoded = verifyWsToken(message.token);
+        if (decoded) {
+          ws.isAuthenticated = true;
+          ws.userId = decoded.userId;
+          ws.userType = decoded.userType;
+          if (decoded.userType === 'admin') {
+            ws.isAdmin = true;
+          }
+          ws.send(JSON.stringify({ type: 'auth_success', userId: decoded.userId }));
+        } else {
+          ws.send(JSON.stringify({ type: 'auth_failed', error: 'Invalid token' }));
+        }
+        return;
+      }
+      
       if (message.type === 'gps_update') {
+        if (!ws.isAuthenticated || ws.userType !== 'driver') {
+          ws.send(JSON.stringify({ type: 'error', message: 'Driver authentication required for GPS updates' }));
+          return;
+        }
+        
         if (!message.driverId || message.latitude == null || message.longitude == null) {
           console.warn('Invalid GPS update: missing required fields');
           return;
@@ -352,6 +536,12 @@ wss.on('connection', (ws) => {
 
         if (message.latitude < -90 || message.latitude > 90 || message.longitude < -180 || message.longitude > 180) {
           console.warn('Invalid GPS update: coordinates out of bounds');
+          return;
+        }
+        
+        if (ws.userId !== message.driverId) {
+          console.warn('GPS update: driver ID mismatch with authenticated user');
+          ws.send(JSON.stringify({ type: 'error', message: 'Driver ID does not match authenticated user' }));
           return;
         }
 
@@ -391,11 +581,18 @@ wss.on('connection', (ws) => {
       }
 
       if (message.type === 'subscribe_admin') {
-        ws.isAdmin = true;
+        if (ws.isAuthenticated && (ws.userType === 'admin' || ws.isAdmin)) {
+          ws.isAdmin = true;
+          ws.send(JSON.stringify({ type: 'admin_subscribed', success: true }));
+        } else {
+          ws.send(JSON.stringify({ type: 'error', message: 'Admin authentication required' }));
+        }
       }
 
       if (message.type === 'subscribe_driver') {
-        ws.subscribedDriverId = message.driverId;
+        if (ws.isAuthenticated) {
+          ws.subscribedDriverId = message.driverId;
+        }
       }
     } catch (err) {
       console.error('WebSocket message error:', err);
@@ -439,7 +636,7 @@ function broadcastToAll(message) {
 
 app.get('/api/customers', async (req, res) => {
   try {
-    const result = await pool.query('SELECT * FROM customers ORDER BY created_at DESC');
+    const result = await pool.query('SELECT id, name, email, phone, address, created_at FROM customers ORDER BY created_at DESC');
     res.json(result.rows);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -449,19 +646,32 @@ app.get('/api/customers', async (req, res) => {
 app.post('/api/customers', async (req, res) => {
   try {
     const { name, email, phone, address } = req.body;
+    
+    if (!name || !email) {
+      return res.status(400).json({ error: 'Name and email are required' });
+    }
+    
+    if (!validateEmail(email)) {
+      return res.status(400).json({ error: 'Invalid email format' });
+    }
+    
+    if (phone && !phoneRegex.test(phone)) {
+      return res.status(400).json({ error: 'Invalid phone format' });
+    }
+    
     const result = await pool.query(
-      'INSERT INTO customers (name, email, phone, address) VALUES ($1, $2, $3, $4) RETURNING *',
-      [name, email, phone, address]
+      'INSERT INTO customers (name, email, phone, address) VALUES ($1, $2, $3, $4) RETURNING id, name, email, phone, address, created_at',
+      [sanitizeInput(name), email.toLowerCase().trim(), phone ? sanitizeInput(phone) : null, address ? sanitizeInput(address) : null]
     );
     res.json(result.rows[0]);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Failed to create customer' });
   }
 });
 
 app.get('/api/customers/:id', async (req, res) => {
   try {
-    const result = await pool.query('SELECT * FROM customers WHERE id = $1', [req.params.id]);
+    const result = await pool.query('SELECT id, name, email, phone, address, created_at FROM customers WHERE id = $1', [req.params.id]);
     if (result.rows.length === 0) {
       return res.status(404).json({ error: 'Customer not found' });
     }
@@ -489,29 +699,46 @@ app.get('/api/customers/:id/deliveries', async (req, res) => {
 
 app.get('/api/merchants', async (req, res) => {
   try {
-    const result = await pool.query('SELECT * FROM merchants ORDER BY created_at DESC');
+    const result = await pool.query('SELECT id, business_name, contact_name, email, phone, address, business_type, created_at FROM merchants ORDER BY created_at DESC');
     res.json(result.rows);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
+const validBusinessTypes = ['restaurant', 'retail', 'grocery', 'pharmacy', 'flowers', 'alcohol', 'pet', 'rideshare', 'car_rental', 'medical_cannabis', 'recreational_cannabis', 'other'];
+
 app.post('/api/merchants', async (req, res) => {
   try {
     const { business_name, contact_name, email, phone, address, business_type } = req.body;
+    
+    if (!business_name || !email) {
+      return res.status(400).json({ error: 'Business name and email are required' });
+    }
+    
+    if (!validateEmail(email)) {
+      return res.status(400).json({ error: 'Invalid email format' });
+    }
+    
+    if (phone && !phoneRegex.test(phone)) {
+      return res.status(400).json({ error: 'Invalid phone format' });
+    }
+    
+    const sanitizedBusinessType = validBusinessTypes.includes(business_type) ? business_type : 'other';
+    
     const result = await pool.query(
-      'INSERT INTO merchants (business_name, contact_name, email, phone, address, business_type) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *',
-      [business_name, contact_name, email, phone, address, business_type]
+      'INSERT INTO merchants (business_name, contact_name, email, phone, address, business_type) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, business_name, contact_name, email, phone, address, business_type, created_at',
+      [sanitizeInput(business_name), contact_name ? sanitizeInput(contact_name) : null, email.toLowerCase().trim(), phone ? sanitizeInput(phone) : null, address ? sanitizeInput(address) : null, sanitizedBusinessType]
     );
     res.json(result.rows[0]);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Failed to create merchant' });
   }
 });
 
 app.get('/api/merchants/:id', async (req, res) => {
   try {
-    const result = await pool.query('SELECT * FROM merchants WHERE id = $1', [req.params.id]);
+    const result = await pool.query('SELECT id, business_name, contact_name, email, phone, address, business_type, created_at FROM merchants WHERE id = $1', [req.params.id]);
     if (result.rows.length === 0) {
       return res.status(404).json({ error: 'Merchant not found' });
     }
@@ -558,29 +785,46 @@ app.get('/api/merchants/:id/stats', async (req, res) => {
 
 app.get('/api/drivers', async (req, res) => {
   try {
-    const result = await pool.query('SELECT * FROM drivers ORDER BY created_at DESC');
+    const result = await pool.query('SELECT id, name, email, phone, vehicle_type, license_plate, status, rating, total_deliveries, total_earnings, created_at FROM drivers ORDER BY created_at DESC');
     res.json(result.rows);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
+const validVehicleTypes = ['walking', 'bicycle', 'scooter', 'skateboard', 'motorcycle', 'car', 'van', 'suv', 'truck', 'rideshare', 'rental'];
+
 app.post('/api/drivers', async (req, res) => {
   try {
     const { name, phone, email, vehicle_type, license_plate } = req.body;
+    
+    if (!name || !email) {
+      return res.status(400).json({ error: 'Name and email are required' });
+    }
+    
+    if (!validateEmail(email)) {
+      return res.status(400).json({ error: 'Invalid email format' });
+    }
+    
+    if (phone && !phoneRegex.test(phone)) {
+      return res.status(400).json({ error: 'Invalid phone format' });
+    }
+    
+    const sanitizedVehicleType = validVehicleTypes.includes(vehicle_type) ? vehicle_type : 'car';
+    
     const result = await pool.query(
-      'INSERT INTO drivers (name, phone, email, vehicle_type, license_plate) VALUES ($1, $2, $3, $4, $5) RETURNING *',
-      [name, phone, email, vehicle_type, license_plate]
+      'INSERT INTO drivers (name, phone, email, vehicle_type, license_plate) VALUES ($1, $2, $3, $4, $5) RETURNING id, name, email, phone, vehicle_type, license_plate, status, created_at',
+      [sanitizeInput(name), phone ? sanitizeInput(phone) : null, email.toLowerCase().trim(), sanitizedVehicleType, license_plate ? sanitizeInput(license_plate) : null]
     );
     res.json(result.rows[0]);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Failed to create driver' });
   }
 });
 
 app.get('/api/drivers/:id', async (req, res) => {
   try {
-    const result = await pool.query('SELECT * FROM drivers WHERE id = $1', [req.params.id]);
+    const result = await pool.query('SELECT id, name, email, phone, vehicle_type, license_plate, status, rating, total_deliveries, total_earnings, created_at FROM drivers WHERE id = $1', [req.params.id]);
     if (result.rows.length === 0) {
       return res.status(404).json({ error: 'Driver not found' });
     }
@@ -590,11 +834,24 @@ app.get('/api/drivers/:id', async (req, res) => {
   }
 });
 
-app.patch('/api/drivers/:id/status', async (req, res) => {
+app.patch('/api/drivers/:id/status', authenticateToken, async (req, res) => {
   try {
     const { status } = req.body;
+    
+    if (!validateUUID(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid driver ID' });
+    }
+    
+    if (!status || !validDriverStatuses.includes(status)) {
+      return res.status(400).json({ error: 'Invalid status. Must be: ' + validDriverStatuses.join(', ') });
+    }
+    
+    if (req.user.userType === 'driver' && req.user.userId !== req.params.id) {
+      return res.status(403).json({ error: 'Can only update your own status' });
+    }
+    
     const result = await pool.query(
-      'UPDATE drivers SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING *',
+      'UPDATE drivers SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING id, name, email, phone, vehicle_type, license_plate, status',
       [status, req.params.id]
     );
     if (result.rows.length === 0) {
@@ -603,7 +860,7 @@ app.patch('/api/drivers/:id/status', async (req, res) => {
     broadcastToClients({ type: 'driver_status', driverId: req.params.id, status });
     res.json(result.rows[0]);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Failed to update status' });
   }
 });
 
@@ -622,7 +879,23 @@ app.get('/api/deliveries', async (req, res) => {
   }
 });
 
-app.post('/api/deliveries', async (req, res) => {
+const validPackageSizes = ['small', 'medium', 'large', 'extra-large'];
+const validDeliveryStatuses = ['pending', 'assigned', 'picked_up', 'in_transit', 'delivered', 'cancelled'];
+const validDriverStatuses = ['available', 'busy', 'offline', 'active'];
+
+function validateCoordinate(lat, lng) {
+  if (lat != null && (lat < -90 || lat > 90)) return false;
+  if (lng != null && (lng < -180 || lng > 180)) return false;
+  return true;
+}
+
+function validateUUID(id) {
+  if (!id) return true;
+  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  return uuidRegex.test(id);
+}
+
+app.post('/api/deliveries', authenticateToken, async (req, res) => {
   try {
     const { 
       merchant_id, customer_id, driver_id, 
@@ -632,8 +905,34 @@ app.post('/api/deliveries', async (req, res) => {
       package_description, package_size, distance_km
     } = req.body;
     
+    if (!pickup_address || !dropoff_address) {
+      return res.status(400).json({ error: 'Pickup and dropoff addresses are required' });
+    }
+    
+    if (!validateCoordinate(pickup_lat, pickup_lng) || !validateCoordinate(dropoff_lat, dropoff_lng)) {
+      return res.status(400).json({ error: 'Invalid coordinates' });
+    }
+    
+    if (merchant_id && !validateUUID(merchant_id)) {
+      return res.status(400).json({ error: 'Invalid merchant ID' });
+    }
+    
+    if (customer_id && !validateUUID(customer_id)) {
+      return res.status(400).json({ error: 'Invalid customer ID' });
+    }
+    
+    if (driver_id && !validateUUID(driver_id)) {
+      return res.status(400).json({ error: 'Invalid driver ID' });
+    }
+    
+    const sanitizedPackageSize = validPackageSizes.includes(package_size) ? package_size : 'medium';
+    const sanitizedNotes = notes ? sanitizeInput(notes) : null;
+    const sanitizedDescription = package_description ? sanitizeInput(package_description) : null;
+    const sanitizedCustomerName = customer_name ? sanitizeInput(customer_name) : null;
+    const sanitizedCustomerPhone = customer_phone ? sanitizeInput(customer_phone) : null;
+    
     const trackingCode = generateTrackingCode();
-    const distanceVal = distance_km || 5;
+    const distanceVal = Math.min(Math.max(distance_km || 5, 0.1), 500);
     const deliveryFee = calculateDeliveryFee(distanceVal);
     const totalAmount = deliveryFee;
 
@@ -645,12 +944,13 @@ app.post('/api/deliveries', async (req, res) => {
         customer_name, customer_phone, notes,
         package_description, package_size, distance_km,
         delivery_fee, total_amount
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING *`,
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) 
+        RETURNING id, tracking_code, merchant_id, customer_id, driver_id, pickup_address, pickup_lat, pickup_lng, dropoff_address, dropoff_lat, dropoff_lng, customer_name, customer_phone, notes, package_description, package_size, distance_km, delivery_fee, total_amount, status, created_at`,
       [trackingCode, merchant_id, customer_id, driver_id, 
-       pickup_address, pickup_lat, pickup_lng, 
-       dropoff_address, dropoff_lat, dropoff_lng, 
-       customer_name, customer_phone, notes,
-       package_description, package_size || 'medium', distanceVal,
+       sanitizeInput(pickup_address), pickup_lat, pickup_lng, 
+       sanitizeInput(dropoff_address), dropoff_lat, dropoff_lng, 
+       sanitizedCustomerName, sanitizedCustomerPhone, sanitizedNotes,
+       sanitizedDescription, sanitizedPackageSize, distanceVal,
        deliveryFee, totalAmount]
     );
     
@@ -696,9 +996,18 @@ app.get('/api/deliveries/track/:code', async (req, res) => {
   }
 });
 
-app.patch('/api/deliveries/:id/status', async (req, res) => {
+app.patch('/api/deliveries/:id/status', authenticateToken, async (req, res) => {
   try {
     const { status } = req.body;
+    
+    if (!validateUUID(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid delivery ID' });
+    }
+    
+    if (!status || !validDeliveryStatuses.includes(status)) {
+      return res.status(400).json({ error: 'Invalid status. Must be: ' + validDeliveryStatuses.join(', ') });
+    }
+    
     let updateQuery = 'UPDATE deliveries SET status = $1, updated_at = NOW()';
     const params = [status];
     
@@ -708,7 +1017,7 @@ app.patch('/api/deliveries/:id/status', async (req, res) => {
       updateQuery += ', actual_delivery_time = NOW()';
     }
     
-    updateQuery += ' WHERE id = $' + (params.length + 1) + ' RETURNING *';
+    updateQuery += ' WHERE id = $' + (params.length + 1) + ' RETURNING id, tracking_code, status, driver_id, updated_at';
     params.push(req.params.id);
     
     const result = await pool.query(updateQuery, params);
@@ -740,11 +1049,11 @@ app.patch('/api/deliveries/:id/status', async (req, res) => {
   }
 });
 
-app.patch('/api/deliveries/:id/assign', async (req, res) => {
+app.patch('/api/deliveries/:id/assign', adminAuth, async (req, res) => {
   try {
     const { driver_id } = req.body;
     const result = await pool.query(
-      'UPDATE deliveries SET driver_id = $1, updated_at = NOW() WHERE id = $2 RETURNING *',
+      'UPDATE deliveries SET driver_id = $1, updated_at = NOW() WHERE id = $2 RETURNING id, tracking_code, driver_id, status, updated_at',
       [driver_id, req.params.id]
     );
     if (result.rows.length === 0) {
@@ -760,9 +1069,20 @@ app.patch('/api/deliveries/:id/assign', async (req, res) => {
 app.post('/api/deliveries/:id/rate', async (req, res) => {
   try {
     const { rating, feedback } = req.body;
+    
+    if (!validateUUID(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid delivery ID' });
+    }
+    
+    if (rating == null || rating < 1 || rating > 5) {
+      return res.status(400).json({ error: 'Rating must be between 1 and 5' });
+    }
+    
+    const sanitizedFeedback = feedback ? sanitizeInput(feedback) : null;
+    
     const result = await pool.query(
-      'UPDATE deliveries SET driver_rating = $1, customer_feedback = $2, updated_at = NOW() WHERE id = $3 RETURNING *',
-      [rating, feedback, req.params.id]
+      'UPDATE deliveries SET driver_rating = $1, customer_feedback = $2, updated_at = NOW() WHERE id = $3 RETURNING id, tracking_code, driver_rating, customer_feedback, updated_at',
+      [Math.round(rating), sanitizedFeedback, req.params.id]
     );
     
     if (result.rows.length === 0) {
@@ -836,7 +1156,7 @@ app.get('/api/notifications', authenticateToken, async (req, res) => {
 app.patch('/api/notifications/:id/read', authenticateToken, async (req, res) => {
   try {
     const result = await pool.query(
-      'UPDATE notifications SET is_read = true WHERE id = $1 AND recipient_id = $2 RETURNING *',
+      'UPDATE notifications SET is_read = true WHERE id = $1 AND recipient_id = $2 RETURNING id, title, message, is_read, created_at',
       [req.params.id, req.user.userId]
     );
     if (result.rows.length === 0) {
@@ -1098,7 +1418,7 @@ app.post('/api/stripe/checkout', async (req, res) => {
     
     let stripeCustomerId = null;
     if (customerId) {
-      const customer = await pool.query('SELECT * FROM customers WHERE id = $1', [customerId]);
+      const customer = await pool.query('SELECT id, stripe_customer_id FROM customers WHERE id = $1', [customerId]);
       if (customer.rows.length > 0 && customer.rows[0].stripe_customer_id) {
         stripeCustomerId = customer.rows[0].stripe_customer_id;
       } else if (customer.rows.length > 0) {

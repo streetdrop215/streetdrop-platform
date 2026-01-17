@@ -221,20 +221,37 @@
     let currentLng = null;
 
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+    let ws = null;
 
-    ws.onopen = () => console.log('WebSocket connected');
+    function connectWebSocket() {
+      const token = localStorage.getItem('streetdrop_dropper_token');
+      const wsUrl = token 
+        ? `${protocol}//${window.location.host}/ws?token=${encodeURIComponent(token)}`
+        : `${protocol}//${window.location.host}/ws`;
+      ws = new WebSocket(wsUrl);
+      ws.onopen = () => {
+        console.log('WebSocket connected');
+        if (token) {
+          ws.send(JSON.stringify({ type: 'authenticate', token }));
+        }
+      };
+      ws.onclose = () => setTimeout(connectWebSocket, 3000);
+      ws.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+        if (data.type === 'auth_success') {
+          console.log('WebSocket authenticated');
+        }
+        if (data.type === 'new_delivery') {
+          loadAvailableDrops();
+        }
+        if (data.type === 'delivery_status') {
+          loadActiveDrops();
+          loadAvailableDrops();
+        }
+      };
+    }
 
-    ws.onmessage = (event) => {
-      const data = JSON.parse(event.data);
-      if (data.type === 'new_delivery') {
-        loadAvailableDrops();
-      }
-      if (data.type === 'delivery_status') {
-        loadActiveDrops();
-        loadAvailableDrops();
-      }
-    };
+    connectWebSocket();
 
     async function loginDropper() {
       const email = document.getElementById('login-email').value;
