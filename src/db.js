@@ -7,6 +7,8 @@ const pool = new Pool({
 async function initDatabase() {
   const client = await pool.connect();
   try {
+    await client.query(`CREATE EXTENSION IF NOT EXISTS pgcrypto;`);
+    
     await client.query(`
       CREATE TABLE IF NOT EXISTS drivers (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

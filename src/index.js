@@ -26,6 +26,17 @@ wss.on('connection', (ws) => {
       const message = JSON.parse(data);
       
       if (message.type === 'gps_update') {
+        if (!message.driverId || !message.latitude || !message.longitude) {
+          console.warn('Invalid GPS update: missing required fields');
+          return;
+        }
+
+        const driverCheck = await pool.query('SELECT id FROM drivers WHERE id = $1', [message.driverId]);
+        if (driverCheck.rows.length === 0) {
+          console.warn('Invalid GPS update: driver not found');
+          return;
+        }
+
         await pool.query(
           'INSERT INTO gps_locations (driver_id, latitude, longitude, heading, speed) VALUES ($1, $2, $3, $4, $5)',
           [message.driverId, message.latitude, message.longitude, message.heading || 0, message.speed || 0]
