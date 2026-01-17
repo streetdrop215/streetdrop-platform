@@ -68,6 +68,12 @@ public/
 - `PATCH /api/deliveries/:id/status` - Update delivery status
 - `POST /api/deliveries/:id/rate` - Rate a delivery
 
+### Authentication API
+- `POST /api/auth/register` - Register new user (customer, merchant, or driver)
+- `POST /api/auth/login` - Login with email/password
+- `GET /api/auth/me` - Get current user profile (requires JWT)
+- `POST /api/auth/admin-login` - Admin login with API key
+
 ### Other
 - `GET /api/locations/latest` - Get latest GPS locations
 - `GET /api/stats` - Get platform statistics
@@ -101,7 +107,18 @@ public/
 - Per km rate: $1.50
 - Driver earns 80% of delivery fee
 
+## Authentication
+The platform uses JWT-based authentication with bcrypt password hashing:
+- Users (customers, merchants, drivers) register and login via the `/api/auth/*` endpoints
+- Tokens expire after 7 days
+- Admin access uses the ADMIN_API_KEY secret via `x-admin-api-key` header or admin JWT token
+- Protected routes use `authenticateToken` middleware
+- Optional auth uses `optionalAuth` middleware
+- Admin-only routes use `adminAuth` middleware
+
 ## Recent Changes
+- 2026-01-17: Added JWT authentication and user registration/login
+- 2026-01-17: Added Stripe payment integration
 - 2026-01-17: Added Customer Portal with delivery tracking and ratings
 - 2026-01-17: Added Merchant Portal with order creation and analytics
 - 2026-01-17: Added public tracking page with live driver location

@@ -3,10 +3,15 @@ const http = require('http');
 const path = require('path');
 const { WebSocketServer, WebSocket } = require('ws');
 const { v4: uuidv4 } = require('uuid');
+const jwt = require('jsonwebtoken');
+const bcrypt = require('bcryptjs');
 const { pool, initDatabase } = require('./db');
 const { runMigrations } = require('stripe-replit-sync');
 const { getStripeSync, getUncachableStripeClient, getStripePublishableKey } = require('./stripeClient');
 const { WebhookHandlers } = require('./webhookHandlers');
+
+const JWT_SECRET = process.env.JWT_SECRET;
+const ADMIN_API_KEY = process.env.ADMIN_API_KEY;
 
 const app = express();
 const server = http.createServer(app);
@@ -39,6 +44,213 @@ app.post(
 
 app.use(express.json());
 app.use(express.static(path.join(__dirname, '../public')));
+
+function generateToken(userId, userType) {
+  return jwt.sign({ userId, userType }, JWT_SECRET, { expiresIn: '7d' });
+}
+
+function authenticateToken(req, res, next) {
+  const authHeader = req.headers['authorization'];
+  const token = authHeader && authHeader.split(' ')[1];
+  
+  if (!token) {
+    return res.status(401).json({ error: 'Access token required' });
+  }
+  
+  jwt.verify(token, JWT_SECRET, (err, decoded) => {
+    if (err) {
+      return res.status(403).json({ error: 'Invalid or expired token' });
+    }
+    req.user = decoded;
+    next();
+  });
+}
+
+function optionalAuth(req, res, next) {
+  const authHeader = req.headers['authorization'];
+  const token = authHeader && authHeader.split(' ')[1];
+  
+  if (token) {
+    jwt.verify(token, JWT_SECRET, (err, decoded) => {
+      if (!err) {
+        req.user = decoded;
+      }
+    });
+  }
+  next();
+}
+
+function adminAuth(req, res, next) {
+  const apiKey = req.headers['x-admin-api-key'];
+  const authHeader = req.headers['authorization'];
+  const token = authHeader && authHeader.split(' ')[1];
+  
+  if (apiKey === ADMIN_API_KEY) {
+    req.isAdmin = true;
+    return next();
+  }
+  
+  if (token) {
+    jwt.verify(token, JWT_SECRET, (err, decoded) => {
+      if (!err && decoded.userType === 'admin') {
+        req.user = decoded;
+        req.isAdmin = true;
+        return next();
+      }
+      return res.status(403).json({ error: 'Admin access required' });
+    });
+  } else {
+    return res.status(401).json({ error: 'Admin authentication required' });
+  }
+}
+
+app.post('/api/auth/register', async (req, res) => {
+  try {
+    const { email, password, name, phone, userType, ...extraFields } = req.body;
+    
+    if (!email || !password || !name) {
+      return res.status(400).json({ error: 'Email, password, and name are required' });
+    }
+    
+    if (!['customer', 'merchant', 'driver'].includes(userType)) {
+      return res.status(400).json({ error: 'Invalid user type' });
+    }
+    
+    const passwordHash = await bcrypt.hash(password, 10);
+    let result;
+    
+    if (userType === 'customer') {
+      const existing = await pool.query('SELECT id FROM customers WHERE email = $1', [email]);
+      if (existing.rows.length > 0) {
+        return res.status(409).json({ error: 'Email already registered' });
+      }
+      result = await pool.query(
+        'INSERT INTO customers (name, email, phone, address, password_hash) VALUES ($1, $2, $3, $4, $5) RETURNING id, name, email, phone, address',
+        [name, email, phone, extraFields.address, passwordHash]
+      );
+    } else if (userType === 'merchant') {
+      const existing = await pool.query('SELECT id FROM merchants WHERE email = $1', [email]);
+      if (existing.rows.length > 0) {
+        return res.status(409).json({ error: 'Email already registered' });
+      }
+      result = await pool.query(
+        'INSERT INTO merchants (business_name, contact_name, email, phone, address, business_type, password_hash) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, business_name, contact_name, email, phone, address, business_type',
+        [extraFields.business_name || name, name, email, phone, extraFields.address, extraFields.business_type, passwordHash]
+      );
+    } else if (userType === 'driver') {
+      const existing = await pool.query('SELECT id FROM drivers WHERE email = $1', [email]);
+      if (existing.rows.length > 0) {
+        return res.status(409).json({ error: 'Email already registered' });
+      }
+      result = await pool.query(
+        'INSERT INTO drivers (name, email, phone, vehicle_type, license_plate, password_hash) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, name, email, phone, vehicle_type, license_plate, status',
+        [name, email, phone, extraFields.vehicle_type, extraFields.license_plate, passwordHash]
+      );
+    }
+    
+    const user = result.rows[0];
+    const token = generateToken(user.id, userType);
+    
+    res.json({ user: { ...user, userType }, token });
+  } catch (err) {
+    console.error('Registration error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/auth/login', async (req, res) => {
+  try {
+    const { email, password, userType } = req.body;
+    
+    if (!email || !password || !userType) {
+      return res.status(400).json({ error: 'Email, password, and userType are required' });
+    }
+    
+    let table, selectFields;
+    if (userType === 'customer') {
+      table = 'customers';
+      selectFields = 'id, name, email, phone, address, password_hash';
+    } else if (userType === 'merchant') {
+      table = 'merchants';
+      selectFields = 'id, business_name, contact_name, email, phone, address, business_type, password_hash';
+    } else if (userType === 'driver') {
+      table = 'drivers';
+      selectFields = 'id, name, email, phone, vehicle_type, license_plate, status, password_hash';
+    } else {
+      return res.status(400).json({ error: 'Invalid user type' });
+    }
+    
+    const result = await pool.query(`SELECT ${selectFields} FROM ${table} WHERE email = $1`, [email]);
+    
+    if (result.rows.length === 0) {
+      return res.status(401).json({ error: 'Invalid email or password' });
+    }
+    
+    const user = result.rows[0];
+    
+    if (!user.password_hash) {
+      return res.status(401).json({ error: 'Password not set. Please contact support.' });
+    }
+    
+    const validPassword = await bcrypt.compare(password, user.password_hash);
+    if (!validPassword) {
+      return res.status(401).json({ error: 'Invalid email or password' });
+    }
+    
+    delete user.password_hash;
+    const token = generateToken(user.id, userType);
+    
+    res.json({ user: { ...user, userType }, token });
+  } catch (err) {
+    console.error('Login error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/auth/me', authenticateToken, async (req, res) => {
+  try {
+    const { userId, userType } = req.user;
+    
+    let table, selectFields;
+    if (userType === 'customer') {
+      table = 'customers';
+      selectFields = 'id, name, email, phone, address';
+    } else if (userType === 'merchant') {
+      table = 'merchants';
+      selectFields = 'id, business_name, contact_name, email, phone, address, business_type';
+    } else if (userType === 'driver') {
+      table = 'drivers';
+      selectFields = 'id, name, email, phone, vehicle_type, license_plate, status, rating, earnings, total_deliveries';
+    } else {
+      return res.status(400).json({ error: 'Invalid user type' });
+    }
+    
+    const result = await pool.query(`SELECT ${selectFields} FROM ${table} WHERE id = $1`, [userId]);
+    
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+    
+    res.json({ user: { ...result.rows[0], userType } });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/auth/admin-login', async (req, res) => {
+  try {
+    const { apiKey } = req.body;
+    
+    if (apiKey !== ADMIN_API_KEY) {
+      return res.status(401).json({ error: 'Invalid admin API key' });
+    }
+    
+    const token = generateToken('admin', 'admin');
+    res.json({ user: { id: 'admin', userType: 'admin' }, token });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
 
 const connectedClients = new Map();
 

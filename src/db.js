@@ -103,6 +103,9 @@ async function initDatabase() {
     await addColumnIfNotExists('deliveries', 'customer_feedback', 'TEXT');
     await addColumnIfNotExists('deliveries', 'stripe_payment_id', 'TEXT');
     await addColumnIfNotExists('customers', 'stripe_customer_id', 'TEXT');
+    await addColumnIfNotExists('customers', 'password_hash', 'TEXT');
+    await addColumnIfNotExists('merchants', 'password_hash', 'TEXT');
+    await addColumnIfNotExists('drivers', 'password_hash', 'TEXT');
 
     await client.query(`
       CREATE TABLE IF NOT EXISTS gps_locations (
