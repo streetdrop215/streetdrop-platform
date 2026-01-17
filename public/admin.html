@@ -45,6 +45,9 @@
     .modal-header h3 { color: #e2e8f0; }
     .modal-close { background: none; border: none; color: #94a3b8; font-size: 1.5rem; cursor: pointer; }
     .empty-state { text-align: center; padding: 2rem; color: #64748b; }
+    .filter-btn { background: #334155; border: 1px solid #475569; color: #94a3b8; padding: 0.375rem 0.75rem; border-radius: 0.375rem; cursor: pointer; font-size: 0.75rem; transition: all 0.2s; }
+    .filter-btn:hover { background: #475569; color: #e2e8f0; }
+    .filter-btn.active { background: #22d3ee; color: #0f172a; border-color: #22d3ee; }
   </style>
 </head>
 <body>
@@ -56,6 +59,17 @@
       <a href="/driver">Driver Portal</a>
     </nav>
   </header>
+
+  <div class="map-filters" style="background: #1e293b; padding: 0.75rem 2rem; border-bottom: 1px solid #334155; display: flex; gap: 1rem; align-items: center; flex-wrap: wrap;">
+    <span style="color: #94a3b8; font-size: 0.875rem;">Filter Drivers:</span>
+    <button class="filter-btn active" data-filter="all" onclick="setMapFilter('all')">All</button>
+    <button class="filter-btn" data-filter="delivery" onclick="setMapFilter('delivery')">Delivery</button>
+    <button class="filter-btn" data-filter="rideshare" onclick="setMapFilter('rideshare')">Rideshare</button>
+    <button class="filter-btn" data-filter="food" onclick="setMapFilter('food')">Food</button>
+    <button class="filter-btn" data-filter="cannabis" onclick="setMapFilter('cannabis')">Cannabis</button>
+    <button class="filter-btn" data-filter="medical" onclick="setMapFilter('medical')">Medical</button>
+    <button class="filter-btn" data-filter="alcohol" onclick="setMapFilter('alcohol')">Alcohol</button>
+  </div>
 
   <div class="container">
     <div id="map"></div>
@@ -109,6 +123,21 @@
             <option value="motorcycle">Motorcycle</option>
             <option value="bicycle">Bicycle</option>
             <option value="van">Van</option>
+            <option value="suv">SUV</option>
+            <option value="truck">Truck</option>
+            <option value="rideshare">Rideshare Vehicle</option>
+            <option value="rental">Rental Car</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Service Categories</label>
+          <select name="service_categories" multiple style="height: 100px;">
+            <option value="delivery">Standard Delivery</option>
+            <option value="rideshare">Ride Share</option>
+            <option value="medical">Medical Delivery</option>
+            <option value="cannabis">Cannabis Delivery</option>
+            <option value="alcohol">Alcohol Delivery</option>
+            <option value="food">Food Delivery</option>
           </select>
         </div>
         <div class="form-group">
@@ -186,11 +215,18 @@
         <div class="form-group">
           <label>Business Type</label>
           <select name="business_type">
-            <option value="restaurant">Restaurant</option>
-            <option value="retail">Retail</option>
-            <option value="grocery">Grocery</option>
-            <option value="pharmacy">Pharmacy</option>
-            <option value="other">Other</option>
+            <option value="restaurant">Restaurant & Food</option>
+            <option value="retail">Retail & E-Commerce</option>
+            <option value="grocery">Grocery & Convenience</option>
+            <option value="pharmacy">Pharmacy & Health</option>
+            <option value="flowers">Flowers & Gifts</option>
+            <option value="alcohol">Alcohol & Beverages</option>
+            <option value="pet">Pet Supplies</option>
+            <option value="rideshare">Ride Share & Transport</option>
+            <option value="carrental">Car Rental</option>
+            <option value="medical_cannabis">Medical Cannabis</option>
+            <option value="recreational_cannabis">Recreational Cannabis</option>
+            <option value="other">Other Services</option>
           </select>
         </div>
         <button type="submit" class="btn" style="width: 100%;">Add Merchant</button>
@@ -209,6 +245,31 @@
     let drivers = [];
     let deliveries = [];
     let merchants = [];
+    let currentMapFilter = 'all';
+
+    function setMapFilter(filter) {
+      currentMapFilter = filter;
+      document.querySelectorAll('.filter-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.filter === filter);
+      });
+      updateMapMarkers();
+    }
+
+    function updateMapMarkers() {
+      Object.keys(driverMarkers).forEach(driverId => {
+        const marker = driverMarkers[driverId];
+        const driver = drivers.find(d => d.id === driverId);
+        if (driver) {
+          const categories = driver.service_categories || 'delivery';
+          const show = currentMapFilter === 'all' || categories.includes(currentMapFilter);
+          if (show) {
+            marker.addTo(map);
+          } else {
+            map.removeLayer(marker);
+          }
+        }
+      });
+    }
 
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);

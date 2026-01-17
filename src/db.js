@@ -106,6 +106,7 @@ async function initDatabase() {
     await addColumnIfNotExists('customers', 'password_hash', 'TEXT');
     await addColumnIfNotExists('merchants', 'password_hash', 'TEXT');
     await addColumnIfNotExists('drivers', 'password_hash', 'TEXT');
+    await addColumnIfNotExists('drivers', 'service_categories', 'TEXT');
 
     await client.query(`
       CREATE TABLE IF NOT EXISTS gps_locations (
