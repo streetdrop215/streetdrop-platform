@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Driver Portal - StreetDrop</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0f172a; color: #e2e8f0; min-height: 100vh; }
+    .header { background: #1e293b; padding: 1rem 2rem; border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; }
+    .logo { font-size: 1.25rem; font-weight: 700; color: #22d3ee; }
+    .nav { display: flex; gap: 1rem; }
+    .nav a { color: #94a3b8; text-decoration: none; padding: 0.5rem 1rem; border-radius: 0.5rem; }
+    .nav a:hover, .nav a.active { background: #334155; color: #22d3ee; }
+    .container { padding: 1rem; max-width: 800px; margin: 0 auto; }
+    .driver-select { background: #1e293b; border-radius: 1rem; padding: 1.5rem; margin-bottom: 1rem; border: 1px solid #334155; }
+    .driver-select h3 { margin-bottom: 1rem; }
+    .driver-select select { width: 100%; padding: 0.75rem; background: #0f172a; border: 1px solid #334155; border-radius: 0.5rem; color: #e2e8f0; font-size: 1rem; }
+    .status-panel { background: #1e293b; border-radius: 1rem; padding: 1.5rem; margin-bottom: 1rem; border: 1px solid #334155; }
+    .status-panel h3 { margin-bottom: 1rem; }
+    .status-buttons { display: flex; gap: 1rem; flex-wrap: wrap; }
+    .status-btn { flex: 1; min-width: 120px; padding: 1rem; border: 2px solid #334155; border-radius: 0.5rem; background: transparent; color: #94a3b8; cursor: pointer; font-size: 1rem; transition: all 0.2s; }
+    .status-btn:hover { border-color: #22d3ee; color: #22d3ee; }
+    .status-btn.active { background: #22d3ee; color: #0f172a; border-color: #22d3ee; font-weight: 600; }
+    .gps-panel { background: #1e293b; border-radius: 1rem; padding: 1.5rem; margin-bottom: 1rem; border: 1px solid #334155; }
+    .gps-panel h3 { margin-bottom: 1rem; display: flex; justify-content: space-between; align-items: center; }
+    .gps-status { display: flex; align-items: center; gap: 0.5rem; font-size: 0.875rem; }
+    .gps-dot { width: 10px; height: 10px; border-radius: 50%; }
+    .gps-dot.active { background: #22c55e; animation: pulse 2s infinite; }
+    .gps-dot.inactive { background: #ef4444; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+    .gps-info { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem; margin-bottom: 1rem; }
+    .gps-info-item { background: #0f172a; padding: 1rem; border-radius: 0.5rem; text-align: center; }
+    .gps-info-item label { display: block; color: #94a3b8; font-size: 0.75rem; margin-bottom: 0.25rem; }
+    .gps-info-item .value { font-size: 1.25rem; font-weight: 600; color: #22d3ee; }
+    .btn { background: linear-gradient(135deg, #22d3ee 0%, #818cf8 100%); color: #0f172a; font-weight: 600; padding: 1rem 2rem; border: none; border-radius: 0.5rem; cursor: pointer; font-size: 1rem; width: 100%; }
+    .btn:hover { opacity: 0.9; }
+    .btn.stop { background: #ef4444; color: white; }
+    #map { height: 300px; border-radius: 0.5rem; margin-bottom: 1rem; }
+    .deliveries-panel { background: #1e293b; border-radius: 1rem; padding: 1.5rem; border: 1px solid #334155; }
+    .deliveries-panel h3 { margin-bottom: 1rem; }
+    .delivery-card { background: #0f172a; border-radius: 0.5rem; padding: 1rem; margin-bottom: 1rem; border: 1px solid #334155; }
+    .delivery-card h4 { color: #e2e8f0; margin-bottom: 0.5rem; display: flex; justify-content: space-between; }
+    .delivery-card p { color: #94a3b8; font-size: 0.875rem; margin-bottom: 0.25rem; }
+    .status-badge { font-size: 0.75rem; padding: 0.25rem 0.5rem; border-radius: 1rem; }
+    .status-badge.pending { background: #854d0e; color: #fbbf24; }
+    .status-badge.in_progress { background: #1e40af; color: #60a5fa; }
+    .status-badge.completed { background: #166534; color: #22c55e; }
+    .delivery-actions { display: flex; gap: 0.5rem; margin-top: 1rem; }
+    .delivery-actions button { flex: 1; padding: 0.5rem; border: none; border-radius: 0.5rem; cursor: pointer; font-weight: 600; }
+    .btn-start { background: #22d3ee; color: #0f172a; }
+    .btn-complete { background: #22c55e; color: white; }
+    .empty-state { text-align: center; padding: 2rem; color: #64748b; }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <div class="logo">StreetDrop Driver</div>
+    <nav class="nav">
+      <a href="/">Home</a>
+      <a href="/admin">Admin Portal</a>
+      <a href="/driver" class="active">Driver Portal</a>
+    </nav>
+  </header>
+
+  <div class="container">
+    <div class="driver-select">
+      <h3>Select Your Profile</h3>
+      <select id="driver-select">
+        <option value="">-- Select Driver --</option>
+      </select>
+    </div>
+
+    <div class="status-panel" id="status-panel" style="display: none;">
+      <h3>Your Status</h3>
+      <div class="status-buttons">
+        <button class="status-btn" data-status="offline">Offline</button>
+        <button class="status-btn" data-status="active">Active</button>
+        <button class="status-btn" data-status="busy">Busy</button>
+        <button class="status-btn" data-status="break">On Break</button>
+      </div>
+    </div>
+
+    <div class="gps-panel" id="gps-panel" style="display: none;">
+      <h3>
+        GPS Tracking
+        <span class="gps-status">
+          <span class="gps-dot inactive" id="gps-dot"></span>
+          <span id="gps-status-text">Inactive</span>
+        </span>
+      </h3>
+      <div id="map"></div>
+      <div class="gps-info">
+        <div class="gps-info-item">
+          <label>Latitude</label>
+          <div class="value" id="lat-value">--</div>
+        </div>
+        <div class="gps-info-item">
+          <label>Longitude</label>
+          <div class="value" id="lng-value">--</div>
+        </div>
+        <div class="gps-info-item">
+          <label>Speed</label>
+          <div class="value" id="speed-value">-- mph</div>
+        </div>
+        <div class="gps-info-item">
+          <label>Heading</label>
+          <div class="value" id="heading-value">--°</div>
+        </div>
+      </div>
+      <button class="btn" id="gps-toggle">Start GPS Tracking</button>
+    </div>
+
+    <div class="deliveries-panel" id="deliveries-panel" style="display: none;">
+      <h3>Your Deliveries</h3>
+      <div id="deliveries-list"></div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    let selectedDriverId = null;
+    let gpsWatchId = null;
+    let map = null;
+    let marker = null;
+    let ws = null;
+
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+
+    function connectWebSocket() {
+      ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+      ws.onopen = () => console.log('WebSocket connected');
+      ws.onclose = () => setTimeout(connectWebSocket, 3000);
+    }
+
+    async function loadDrivers() {
+      try {
+        const res = await fetch('/api/drivers');
+        const drivers = await res.json();
+        const select = document.getElementById('driver-select');
+        select.innerHTML = '<option value="">-- Select Driver --</option>' +
+          drivers.map(d => `<option value="${d.id}">${d.name}</option>`).join('');
+      } catch (err) {
+        console.error('Failed to load drivers:', err);
+      }
+    }
+
+    document.getElementById('driver-select').addEventListener('change', (e) => {
+      selectedDriverId = e.target.value;
+      if (selectedDriverId) {
+        document.getElementById('status-panel').style.display = 'block';
+        document.getElementById('gps-panel').style.display = 'block';
+        document.getElementById('deliveries-panel').style.display = 'block';
+        initMap();
+        loadDeliveries();
+        loadDriverStatus();
+      } else {
+        document.getElementById('status-panel').style.display = 'none';
+        document.getElementById('gps-panel').style.display = 'none';
+        document.getElementById('deliveries-panel').style.display = 'none';
+      }
+    });
+
+    function initMap() {
+      if (!map) {
+        map = L.map('map').setView([40.7128, -74.0060], 15);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          attribution: '&copy; OpenStreetMap contributors'
+        }).addTo(map);
+      }
+    }
+
+    async function loadDriverStatus() {
+      try {
+        const res = await fetch(`/api/drivers/${selectedDriverId}`);
+        const driver = await res.json();
+        updateStatusButtons(driver.status);
+      } catch (err) {
+        console.error('Failed to load driver status:', err);
+      }
+    }
+
+    function updateStatusButtons(status) {
+      document.querySelectorAll('.status-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.status === status);
+      });
+    }
+
+    document.querySelectorAll('.status-btn').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        if (!selectedDriverId) return;
+        try {
+          await fetch(`/api/drivers/${selectedDriverId}/status`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status: btn.dataset.status })
+          });
+          updateStatusButtons(btn.dataset.status);
+        } catch (err) {
+          console.error('Failed to update status:', err);
+        }
+      });
+    });
+
+    document.getElementById('gps-toggle').addEventListener('click', () => {
+      if (gpsWatchId) {
+        stopGpsTracking();
+      } else {
+        startGpsTracking();
+      }
+    });
+
+    function startGpsTracking() {
+      if (!navigator.geolocation) {
+        alert('Geolocation is not supported by your browser');
+        return;
+      }
+
+      gpsWatchId = navigator.geolocation.watchPosition(
+        (position) => {
+          const { latitude, longitude, speed, heading } = position.coords;
+          updateGpsDisplay(latitude, longitude, speed, heading);
+          sendGpsUpdate(latitude, longitude, speed, heading);
+          updateMapPosition(latitude, longitude);
+        },
+        (err) => {
+          console.error('GPS error:', err);
+          alert('Unable to get location: ' + err.message);
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
+      );
+
+      document.getElementById('gps-dot').classList.remove('inactive');
+      document.getElementById('gps-dot').classList.add('active');
+      document.getElementById('gps-status-text').textContent = 'Active';
+      document.getElementById('gps-toggle').textContent = 'Stop GPS Tracking';
+      document.getElementById('gps-toggle').classList.add('stop');
+    }
+
+    function stopGpsTracking() {
+      if (gpsWatchId) {
+        navigator.geolocation.clearWatch(gpsWatchId);
+        gpsWatchId = null;
+      }
+      document.getElementById('gps-dot').classList.remove('active');
+      document.getElementById('gps-dot').classList.add('inactive');
+      document.getElementById('gps-status-text').textContent = 'Inactive';
+      document.getElementById('gps-toggle').textContent = 'Start GPS Tracking';
+      document.getElementById('gps-toggle').classList.remove('stop');
+    }
+
+    function updateGpsDisplay(lat, lng, speed, heading) {
+      document.getElementById('lat-value').textContent = lat.toFixed(6);
+      document.getElementById('lng-value').textContent = lng.toFixed(6);
+      document.getElementById('speed-value').textContent = speed ? `${(speed * 2.237).toFixed(1)} mph` : '0 mph';
+      document.getElementById('heading-value').textContent = heading ? `${heading.toFixed(0)}°` : '--°';
+    }
+
+    function updateMapPosition(lat, lng) {
+      if (!map) return;
+      if (marker) {
+        marker.setLatLng([lat, lng]);
+      } else {
+        marker = L.marker([lat, lng]).addTo(map);
+        marker.bindPopup('Your Location');
+      }
+      map.setView([lat, lng], 16);
+    }
+
+    function sendGpsUpdate(latitude, longitude, speed, heading) {
+      if (ws && ws.readyState === WebSocket.OPEN && selectedDriverId) {
+        ws.send(JSON.stringify({
+          type: 'gps_update',
+          driverId: selectedDriverId,
+          latitude,
+          longitude,
+          speed: speed ? speed * 2.237 : 0,
+          heading: heading || 0
+        }));
+      }
+    }
+
+    async function loadDeliveries() {
+      if (!selectedDriverId) return;
+      try {
+        const res = await fetch('/api/deliveries');
+        const all = await res.json();
+        const myDeliveries = all.filter(d => d.driver_id === selectedDriverId);
+        renderDeliveries(myDeliveries);
+      } catch (err) {
+        console.error('Failed to load deliveries:', err);
+      }
+    }
+
+    function renderDeliveries(deliveries) {
+      const container = document.getElementById('deliveries-list');
+      if (deliveries.length === 0) {
+        container.innerHTML = '<div class="empty-state">No deliveries assigned to you</div>';
+        return;
+      }
+      container.innerHTML = deliveries.map(d => `
+        <div class="delivery-card">
+          <h4>${d.customer_name || 'Customer'} <span class="status-badge ${d.status}">${d.status}</span></h4>
+          <p><strong>Pickup:</strong> ${d.pickup_address}</p>
+          <p><strong>Dropoff:</strong> ${d.dropoff_address}</p>
+          ${d.customer_phone ? `<p><strong>Phone:</strong> ${d.customer_phone}</p>` : ''}
+          ${d.notes ? `<p><strong>Notes:</strong> ${d.notes}</p>` : ''}
+          <div class="delivery-actions">
+            ${d.status === 'pending' ? `<button class="btn-start" onclick="updateDelivery('${d.id}', 'in_progress')">Start Delivery</button>` : ''}
+            ${d.status === 'in_progress' ? `<button class="btn-complete" onclick="updateDelivery('${d.id}', 'completed')">Mark Complete</button>` : ''}
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function updateDelivery(id, status) {
+      try {
+        await fetch(`/api/deliveries/${id}/status`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status })
+        });
+        loadDeliveries();
+      } catch (err) {
+        console.error('Failed to update delivery:', err);
+      }
+    }
+
+    connectWebSocket();
+    loadDrivers();
+  </script>
+</body>
+</html>
