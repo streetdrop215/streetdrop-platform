@@ -773,6 +773,10 @@ app.get('/track', (req, res) => {
   res.sendFile(path.join(__dirname, '../public/track.html'));
 });
 
+app.get('/merchants-signup', (req, res) => {
+  res.sendFile(path.join(__dirname, '../public/merchants-signup.html'));
+});
+
 app.get('/owner', (req, res) => {
   res.sendFile(path.join(__dirname, '../public/owner.html'));
 });

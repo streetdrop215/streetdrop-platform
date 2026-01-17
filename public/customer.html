@@ -148,11 +148,25 @@
 
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+    let liveTrackingMap = null;
+    let liveDriverMarker = null;
+    let currentTrackingCode = null;
+
+    ws.onopen = () => {
+      console.log('WebSocket connected for live tracking');
+    };
 
     ws.onmessage = (event) => {
       const data = JSON.parse(event.data);
       if (data.type === 'delivery_status') {
         loadDeliveries();
+        if (currentTrackingCode && data.trackingCode === currentTrackingCode) {
+          trackDelivery();
+        }
+      }
+      if (data.type === 'driver_location' && liveTrackingMap && liveDriverMarker) {
+        liveDriverMarker.setLatLng([data.latitude, data.longitude]);
+        liveTrackingMap.panTo([data.latitude, data.longitude]);
       }
     };
 
@@ -309,14 +323,19 @@
     function showTrackingResult(d) {
       const container = document.getElementById('tracking-result');
       const steps = getStatusSteps(d.status);
+      currentTrackingCode = d.tracking_code;
+      
+      ws.send(JSON.stringify({ type: 'subscribe_tracking', trackingCode: d.tracking_code }));
+      
       container.style.display = 'block';
       container.innerHTML = `
         <section class="deliveries-section" style="margin-top: 2rem;">
-          <h3>Tracking Result</h3>
+          <h3>Live Tracking</h3>
           <div class="delivery-card">
             <div class="delivery-header">
               <span class="tracking-code">${d.tracking_code}</span>
               <span class="status-badge ${d.status}">${d.status.replace('_', ' ')}</span>
+              ${d.driver_id && d.status !== 'delivered' ? '<span style="color: #22c55e; font-size: 0.75rem; margin-left: 0.5rem;">LIVE</span>' : ''}
             </div>
             <div class="delivery-info">
               <div class="info-item">
@@ -344,19 +363,40 @@
                 </div>
               `).join('')}
             </div>
-            ${d.driver_location ? `<div id="tracking-map" style="height: 300px; border-radius: 0.5rem; margin-top: 1rem;"></div>` : ''}
+            ${d.driver_id ? `
+              <div id="live-tracking-map" style="height: 300px; border-radius: 0.5rem; margin-top: 1rem;"></div>
+              <p style="text-align: center; color: #64748b; font-size: 0.75rem; margin-top: 0.5rem;">Driver location updates in real-time</p>
+            ` : '<p style="color: #64748b; margin-top: 1rem;">No driver assigned yet. Live tracking will begin once a driver picks up your order.</p>'}
           </div>
         </section>
       `;
 
-      if (d.driver_location) {
+      if (d.driver_id) {
         setTimeout(() => {
-          const map = L.map('tracking-map').setView([parseFloat(d.driver_location.latitude), parseFloat(d.driver_location.longitude)], 15);
-          L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
-          L.marker([parseFloat(d.driver_location.latitude), parseFloat(d.driver_location.longitude)])
-            .addTo(map)
-            .bindPopup(`Driver: ${d.driver_name}`)
-            .openPopup();
+          const mapEl = document.getElementById('live-tracking-map');
+          if (!mapEl) return;
+          
+          const lat = d.driver_location ? parseFloat(d.driver_location.latitude) : (d.pickup_lat || 40.7128);
+          const lng = d.driver_location ? parseFloat(d.driver_location.longitude) : (d.pickup_lng || -74.0060);
+          
+          liveTrackingMap = L.map('live-tracking-map').setView([lat, lng], 15);
+          L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(liveTrackingMap);
+          
+          const driverIcon = L.divIcon({
+            className: 'driver-icon',
+            html: '<div style="background: #22d3ee; width: 24px; height: 24px; border-radius: 50%; border: 3px solid white; box-shadow: 0 2px 6px rgba(0,0,0,0.3);"></div>',
+            iconSize: [24, 24],
+            iconAnchor: [12, 12]
+          });
+          
+          liveDriverMarker = L.marker([lat, lng], { icon: driverIcon }).addTo(liveTrackingMap);
+          liveDriverMarker.bindPopup(`<b>${d.driver_name}</b><br>Your driver`).openPopup();
+          
+          if (d.dropoff_lat && d.dropoff_lng) {
+            L.marker([parseFloat(d.dropoff_lat), parseFloat(d.dropoff_lng)])
+              .addTo(liveTrackingMap)
+              .bindPopup('Delivery destination');
+          }
         }, 100);
       }
     }

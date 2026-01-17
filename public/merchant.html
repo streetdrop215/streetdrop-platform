@@ -72,6 +72,7 @@
     .form-group label { display: block; color: #94a3b8; font-size: 0.875rem; margin-bottom: 0.25rem; }
     .form-group input, .form-group select, .form-group textarea { width: 100%; padding: 0.75rem; background: #0f172a; border: 1px solid #334155; border-radius: 0.5rem; color: #e2e8f0; }
     .dashboard-hidden { display: none; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
   </style>
 </head>
 <body>
@@ -422,6 +423,7 @@
           <div class="order-header">
             <span class="tracking-code">${o.tracking_code || 'Processing...'}</span>
             <span class="status-badge ${o.status}">${o.status.replace('_', ' ')}</span>
+            ${o.driver_id && ['picked_up', 'in_transit'].includes(o.status) ? '<span style="color: #22c55e; font-size: 0.65rem; margin-left: 0.5rem; animation: pulse 2s infinite;">LIVE</span>' : ''}
           </div>
           <div class="order-details">
             <p><strong>Customer:</strong> ${o.customer_name || o.customer_name_full || 'N/A'}</p>
@@ -431,10 +433,17 @@
           </div>
           <div class="order-footer">
             <span class="order-amount">$${parseFloat(o.total_amount || 0).toFixed(2)}</span>
-            <span style="color: #64748b; font-size: 0.875rem;">${new Date(o.created_at).toLocaleDateString()}</span>
+            ${o.driver_id && ['picked_up', 'in_transit'].includes(o.status) ? 
+              `<button class="btn btn-secondary" style="font-size: 0.75rem; padding: 0.25rem 0.5rem;" onclick="trackOrderLive('${o.tracking_code}')">Track Live</button>` :
+              `<span style="color: #64748b; font-size: 0.875rem;">${new Date(o.created_at).toLocaleDateString()}</span>`
+            }
           </div>
         </div>
       `).join('');
+    }
+
+    function trackOrderLive(trackingCode) {
+      window.open(`/track?code=${trackingCode}`, '_blank');
     }
 
     document.querySelectorAll('.tab').forEach(tab => {

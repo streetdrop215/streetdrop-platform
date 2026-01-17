@@ -13,11 +13,12 @@ src/
 public/
   index.html  - Homepage with stats, live map, and portal links
   admin.html  - Admin dashboard for managing drivers, deliveries, and merchants
-  merchant.html - Merchant portal for creating orders and analytics
-  customer.html - Customer portal for tracking deliveries and ratings
+  merchant.html - Merchant portal for creating orders and live tracking
+  customer.html - Customer portal for live tracking and ratings
   driver.html - Driver portal for GPS tracking and delivery management
-  track.html  - Public delivery tracking page
+  track.html  - Public live delivery tracking page
   owner.html  - Owner/creator payment dashboard (admin-protected)
+  merchants-signup.html - Merchant signup page with business categories
 ```
 
 ## Features
