@@ -63,6 +63,7 @@
       <div class="tabs">
         <div class="tab active" data-tab="drivers">Drivers</div>
         <div class="tab" data-tab="deliveries">Deliveries</div>
+        <div class="tab" data-tab="merchants">Merchants</div>
       </div>
 
       <div id="drivers-tab" class="tab-content active">
@@ -73,6 +74,11 @@
       <div id="deliveries-tab" class="tab-content">
         <button class="btn" style="width: 100%; margin-bottom: 1rem;" onclick="showAddDeliveryModal()">+ Create Delivery</button>
         <div id="deliveries-list"></div>
+      </div>
+
+      <div id="merchants-tab" class="tab-content">
+        <button class="btn" style="width: 100%; margin-bottom: 1rem;" onclick="showAddMerchantModal()">+ Add Merchant</button>
+        <div id="merchants-list"></div>
       </div>
     </div>
   </div>
@@ -150,6 +156,48 @@
     </div>
   </div>
 
+  <div class="modal" id="merchant-modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>Add New Merchant</h3>
+        <button class="modal-close" onclick="closeModal('merchant-modal')">&times;</button>
+      </div>
+      <form id="merchant-form">
+        <div class="form-group">
+          <label>Business Name</label>
+          <input type="text" name="business_name" required>
+        </div>
+        <div class="form-group">
+          <label>Contact Name</label>
+          <input type="text" name="contact_name">
+        </div>
+        <div class="form-group">
+          <label>Email</label>
+          <input type="email" name="email">
+        </div>
+        <div class="form-group">
+          <label>Phone</label>
+          <input type="tel" name="phone">
+        </div>
+        <div class="form-group">
+          <label>Address</label>
+          <input type="text" name="address">
+        </div>
+        <div class="form-group">
+          <label>Business Type</label>
+          <select name="business_type">
+            <option value="restaurant">Restaurant</option>
+            <option value="retail">Retail</option>
+            <option value="grocery">Grocery</option>
+            <option value="pharmacy">Pharmacy</option>
+            <option value="other">Other</option>
+          </select>
+        </div>
+        <button type="submit" class="btn" style="width: 100%;">Add Merchant</button>
+      </form>
+    </div>
+  </div>
+
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
     const map = L.map('map').setView([40.7128, -74.0060], 12);
@@ -160,6 +208,7 @@
     const driverMarkers = {};
     let drivers = [];
     let deliveries = [];
+    let merchants = [];
 
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
@@ -350,8 +399,58 @@
       }
     }
 
+    async function loadMerchants() {
+      try {
+        const res = await fetch('/api/merchants');
+        merchants = await res.json();
+        renderMerchants();
+      } catch (err) {
+        console.error('Failed to load merchants:', err);
+      }
+    }
+
+    function renderMerchants() {
+      const container = document.getElementById('merchants-list');
+      if (merchants.length === 0) {
+        container.innerHTML = '<div class="empty-state">No merchants yet. Add your first merchant!</div>';
+        return;
+      }
+      container.innerHTML = merchants.map(m => `
+        <div class="card">
+          <h4>${m.business_name} <span class="status-badge ${m.status}">${m.status}</span></h4>
+          <p><strong>Contact:</strong> ${m.contact_name || 'N/A'}</p>
+          <p><strong>Type:</strong> ${m.business_type || 'N/A'}</p>
+          <p><strong>Email:</strong> ${m.email || 'N/A'}</p>
+          <p><strong>Phone:</strong> ${m.phone || 'N/A'}</p>
+        </div>
+      `).join('');
+    }
+
+    function showAddMerchantModal() {
+      document.getElementById('merchant-modal').classList.add('active');
+    }
+
+    document.getElementById('merchant-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const formData = new FormData(e.target);
+      const data = Object.fromEntries(formData);
+      try {
+        await fetch('/api/merchants', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data)
+        });
+        closeModal('merchant-modal');
+        e.target.reset();
+        loadMerchants();
+      } catch (err) {
+        console.error('Failed to add merchant:', err);
+      }
+    });
+
     loadDrivers();
     loadDeliveries();
+    loadMerchants();
     loadLatestLocations();
   </script>
 </body>

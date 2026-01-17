@@ -8,13 +8,16 @@ StreetDrop is a comprehensive real-time delivery management platform with live G
 src/
   index.js    - Main Express server with WebSocket support and all API endpoints
   db.js       - PostgreSQL database connection and schema management
+  stripeClient.js - Stripe client configuration
+  webhookHandlers.js - Stripe webhook handlers
 public/
   index.html  - Homepage with stats, live map, and portal links
-  admin.html  - Admin dashboard for managing the entire platform
+  admin.html  - Admin dashboard for managing drivers, deliveries, and merchants
   merchant.html - Merchant portal for creating orders and analytics
   customer.html - Customer portal for tracking deliveries and ratings
   driver.html - Driver portal for GPS tracking and delivery management
   track.html  - Public delivery tracking page
+  owner.html  - Owner/creator payment dashboard (admin-protected)
 ```
 
 ## Features
@@ -73,6 +76,12 @@ public/
 - `POST /api/auth/login` - Login with email/password
 - `GET /api/auth/me` - Get current user profile (requires JWT)
 - `POST /api/auth/admin-login` - Admin login with API key
+
+### Owner API (Admin-Protected)
+- `GET /api/owner/stats` - Get platform revenue and statistics
+- `GET /api/owner/top-drivers` - Get top drivers by earnings
+- `GET /api/owner/recent-deliveries` - Get recent completed deliveries
+- `GET /api/owner/merchant-revenue` - Get merchant revenue breakdown
 
 ### Other
 - `GET /api/locations/latest` - Get latest GPS locations

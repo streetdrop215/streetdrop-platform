@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Owner Dashboard - StreetDrop</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0f172a; color: #e2e8f0; min-height: 100vh; }
+    .header { background: #1e293b; padding: 1rem 2rem; border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; }
+    .logo { font-size: 1.25rem; font-weight: 700; color: #f59e0b; }
+    .nav { display: flex; gap: 1rem; }
+    .nav a { color: #94a3b8; text-decoration: none; padding: 0.5rem 1rem; border-radius: 0.5rem; }
+    .nav a:hover, .nav a.active { background: #334155; color: #f59e0b; }
+    .login-container { max-width: 400px; margin: 4rem auto; padding: 2rem; }
+    .login-box { background: #1e293b; padding: 2rem; border-radius: 1rem; border: 1px solid #334155; }
+    .login-box h2 { color: #f59e0b; margin-bottom: 1.5rem; text-align: center; }
+    .form-group { margin-bottom: 1rem; }
+    .form-group label { display: block; color: #94a3b8; font-size: 0.875rem; margin-bottom: 0.25rem; }
+    .form-group input { width: 100%; padding: 0.75rem; background: #0f172a; border: 1px solid #334155; border-radius: 0.5rem; color: #e2e8f0; font-size: 1rem; }
+    .form-group input:focus { outline: none; border-color: #f59e0b; }
+    .btn { background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%); color: #0f172a; font-weight: 600; padding: 0.75rem 1.5rem; border: none; border-radius: 0.5rem; cursor: pointer; font-size: 1rem; width: 100%; }
+    .btn:hover { opacity: 0.9; }
+    .error-msg { background: #7f1d1d; color: #fca5a5; padding: 0.75rem; border-radius: 0.5rem; margin-bottom: 1rem; display: none; }
+    .dashboard { display: none; padding: 2rem; max-width: 1400px; margin: 0 auto; }
+    .dashboard.active { display: block; }
+    .login-container.hidden { display: none; }
+    .page-title { font-size: 1.5rem; font-weight: 700; margin-bottom: 2rem; color: #f59e0b; }
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1.5rem; margin-bottom: 2rem; }
+    .stat-card { background: #1e293b; padding: 1.5rem; border-radius: 1rem; border: 1px solid #334155; }
+    .stat-card h3 { color: #94a3b8; font-size: 0.875rem; margin-bottom: 0.5rem; }
+    .stat-card .value { font-size: 2rem; font-weight: 700; color: #e2e8f0; }
+    .stat-card .value.revenue { color: #22c55e; }
+    .stat-card .value.pending { color: #fbbf24; }
+    .section { background: #1e293b; padding: 1.5rem; border-radius: 1rem; border: 1px solid #334155; margin-bottom: 2rem; }
+    .section h3 { color: #e2e8f0; margin-bottom: 1rem; font-size: 1.125rem; }
+    .table { width: 100%; border-collapse: collapse; }
+    .table th, .table td { padding: 0.75rem; text-align: left; border-bottom: 1px solid #334155; }
+    .table th { color: #94a3b8; font-weight: 600; font-size: 0.875rem; }
+    .table td { color: #e2e8f0; }
+    .status-badge { font-size: 0.75rem; padding: 0.25rem 0.5rem; border-radius: 1rem; }
+    .status-badge.paid { background: #166534; color: #22c55e; }
+    .status-badge.pending { background: #854d0e; color: #fbbf24; }
+    .status-badge.failed { background: #7f1d1d; color: #ef4444; }
+    .empty-state { text-align: center; padding: 2rem; color: #64748b; }
+    .breakdown-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; }
+    @media (max-width: 768px) { .breakdown-grid { grid-template-columns: 1fr; } }
+    .progress-bar { background: #334155; border-radius: 0.5rem; height: 1rem; overflow: hidden; margin-top: 0.5rem; }
+    .progress-fill { height: 100%; background: linear-gradient(90deg, #22c55e, #16a34a); transition: width 0.3s; }
+    .logout-btn { background: #334155; color: #e2e8f0; padding: 0.5rem 1rem; border: none; border-radius: 0.5rem; cursor: pointer; font-size: 0.875rem; }
+    .logout-btn:hover { background: #475569; }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <div class="logo">StreetDrop Owner Portal</div>
+    <nav class="nav">
+      <a href="/">Home</a>
+      <a href="/admin">Admin</a>
+      <a href="/owner" class="active">Owner</a>
+      <button class="logout-btn" id="logout-btn" style="display: none;" onclick="logout()">Logout</button>
+    </nav>
+  </header>
+
+  <div class="login-container" id="login-container">
+    <div class="login-box">
+      <h2>Owner Access</h2>
+      <div class="error-msg" id="error-msg"></div>
+      <form id="login-form">
+        <div class="form-group">
+          <label>Admin API Key</label>
+          <input type="password" id="api-key" placeholder="Enter your admin API key" required>
+        </div>
+        <button type="submit" class="btn">Access Dashboard</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="dashboard" id="dashboard">
+    <h1 class="page-title">Platform Revenue Dashboard</h1>
+
+    <div class="stats-grid">
+      <div class="stat-card">
+        <h3>Total Revenue</h3>
+        <div class="value revenue" id="total-revenue">$0.00</div>
+      </div>
+      <div class="stat-card">
+        <h3>Platform Commission (20%)</h3>
+        <div class="value revenue" id="platform-commission">$0.00</div>
+      </div>
+      <div class="stat-card">
+        <h3>Driver Payouts (80%)</h3>
+        <div class="value" id="driver-payouts">$0.00</div>
+      </div>
+      <div class="stat-card">
+        <h3>Pending Payments</h3>
+        <div class="value pending" id="pending-payments">$0.00</div>
+      </div>
+    </div>
+
+    <div class="stats-grid">
+      <div class="stat-card">
+        <h3>Total Deliveries</h3>
+        <div class="value" id="total-deliveries">0</div>
+      </div>
+      <div class="stat-card">
+        <h3>Completed Deliveries</h3>
+        <div class="value" id="completed-deliveries">0</div>
+      </div>
+      <div class="stat-card">
+        <h3>Active Merchants</h3>
+        <div class="value" id="active-merchants">0</div>
+      </div>
+      <div class="stat-card">
+        <h3>Active Drivers</h3>
+        <div class="value" id="active-drivers">0</div>
+      </div>
+    </div>
+
+    <div class="breakdown-grid">
+      <div class="section">
+        <h3>Revenue Breakdown</h3>
+        <div style="margin-bottom: 1rem;">
+          <div style="display: flex; justify-content: space-between; color: #94a3b8; font-size: 0.875rem;">
+            <span>Platform Commission</span>
+            <span id="commission-percent">20%</span>
+          </div>
+          <div class="progress-bar">
+            <div class="progress-fill" id="commission-bar" style="width: 20%;"></div>
+          </div>
+        </div>
+        <div>
+          <div style="display: flex; justify-content: space-between; color: #94a3b8; font-size: 0.875rem;">
+            <span>Driver Earnings</span>
+            <span>80%</span>
+          </div>
+          <div class="progress-bar">
+            <div class="progress-fill" style="width: 80%; background: linear-gradient(90deg, #3b82f6, #1d4ed8);"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="section">
+        <h3>Top Drivers by Earnings</h3>
+        <div id="top-drivers">
+          <div class="empty-state">No driver data yet</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h3>Recent Completed Deliveries</h3>
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Tracking Code</th>
+            <th>Date</th>
+            <th>Amount</th>
+            <th>Driver</th>
+            <th>Payment Status</th>
+          </tr>
+        </thead>
+        <tbody id="recent-deliveries">
+          <tr><td colspan="5" class="empty-state">No completed deliveries yet</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="section">
+      <h3>Merchant Revenue</h3>
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Business Name</th>
+            <th>Total Orders</th>
+            <th>Total Revenue</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="merchant-revenue">
+          <tr><td colspan="4" class="empty-state">No merchant data yet</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    let adminToken = localStorage.getItem('ownerToken');
+
+    if (adminToken) {
+      verifyAndShowDashboard();
+    }
+
+    document.getElementById('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const apiKey = document.getElementById('api-key').value;
+      
+      try {
+        const res = await fetch('/api/auth/admin-login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ apiKey })
+        });
+        
+        const data = await res.json();
+        
+        if (!res.ok) {
+          showError(data.error || 'Invalid API key');
+          return;
+        }
+        
+        adminToken = data.token;
+        localStorage.setItem('ownerToken', adminToken);
+        showDashboard();
+      } catch (err) {
+        showError('Failed to authenticate');
+      }
+    });
+
+    function showError(msg) {
+      const errorEl = document.getElementById('error-msg');
+      errorEl.textContent = msg;
+      errorEl.style.display = 'block';
+    }
+
+    async function verifyAndShowDashboard() {
+      try {
+        const res = await fetch('/api/owner/stats', {
+          headers: { 'Authorization': `Bearer ${adminToken}` }
+        });
+        if (res.ok) {
+          showDashboard();
+        } else {
+          localStorage.removeItem('ownerToken');
+          adminToken = null;
+        }
+      } catch (err) {
+        localStorage.removeItem('ownerToken');
+        adminToken = null;
+      }
+    }
+
+    function showDashboard() {
+      document.getElementById('login-container').classList.add('hidden');
+      document.getElementById('dashboard').classList.add('active');
+      document.getElementById('logout-btn').style.display = 'block';
+      loadDashboardData();
+    }
+
+    function logout() {
+      localStorage.removeItem('ownerToken');
+      adminToken = null;
+      document.getElementById('login-container').classList.remove('hidden');
+      document.getElementById('dashboard').classList.remove('active');
+      document.getElementById('logout-btn').style.display = 'none';
+    }
+
+    async function loadDashboardData() {
+      try {
+        const headers = { 'Authorization': `Bearer ${adminToken}` };
+        
+        const [statsRes, driversRes, deliveriesRes, merchantsRes] = await Promise.all([
+          fetch('/api/owner/stats', { headers }),
+          fetch('/api/owner/top-drivers', { headers }),
+          fetch('/api/owner/recent-deliveries', { headers }),
+          fetch('/api/owner/merchant-revenue', { headers })
+        ]);
+        
+        const stats = await statsRes.json();
+        const drivers = await driversRes.json();
+        const deliveries = await deliveriesRes.json();
+        const merchantRevenue = await merchantsRes.json();
+        
+        document.getElementById('total-revenue').textContent = `$${stats.totalRevenue.toFixed(2)}`;
+        document.getElementById('platform-commission').textContent = `$${stats.platformCommission.toFixed(2)}`;
+        document.getElementById('driver-payouts').textContent = `$${stats.driverPayouts.toFixed(2)}`;
+        document.getElementById('pending-payments').textContent = `$${stats.pendingPayments.toFixed(2)}`;
+        document.getElementById('total-deliveries').textContent = stats.totalDeliveries;
+        document.getElementById('completed-deliveries').textContent = stats.completedDeliveries;
+        document.getElementById('active-merchants').textContent = stats.activeMerchants;
+        document.getElementById('active-drivers').textContent = stats.activeDrivers;
+        
+        if (drivers.length > 0) {
+          document.getElementById('top-drivers').innerHTML = drivers.map(d => `
+            <div style="display: flex; justify-content: space-between; padding: 0.5rem 0; border-bottom: 1px solid #334155;">
+              <span>${d.name}</span>
+              <span style="color: #22c55e;">$${parseFloat(d.earnings).toFixed(2)}</span>
+            </div>
+          `).join('');
+        }
+        
+        if (deliveries.length > 0) {
+          document.getElementById('recent-deliveries').innerHTML = deliveries.map(d => `
+            <tr>
+              <td>${d.tracking_code || 'N/A'}</td>
+              <td>${new Date(d.actual_delivery_time || d.created_at).toLocaleDateString()}</td>
+              <td>$${parseFloat(d.total_amount || d.delivery_fee || 0).toFixed(2)}</td>
+              <td>${d.driver_name || 'Unassigned'}</td>
+              <td><span class="status-badge ${d.payment_status || 'pending'}">${d.payment_status || 'pending'}</span></td>
+            </tr>
+          `).join('');
+        }
+        
+        if (merchantRevenue.length > 0) {
+          document.getElementById('merchant-revenue').innerHTML = merchantRevenue.map(m => `
+            <tr>
+              <td>${m.business_name}</td>
+              <td>${m.total_orders}</td>
+              <td>$${parseFloat(m.total_revenue || 0).toFixed(2)}</td>
+              <td><span class="status-badge ${m.status}">${m.status}</span></td>
+            </tr>
+          `).join('');
+        }
+      } catch (err) {
+        console.error('Failed to load dashboard data:', err);
+      }
+    }
+  </script>
+</body>
+</html>

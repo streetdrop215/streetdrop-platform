@@ -773,6 +773,87 @@ app.get('/track', (req, res) => {
   res.sendFile(path.join(__dirname, '../public/track.html'));
 });
 
+app.get('/owner', (req, res) => {
+  res.sendFile(path.join(__dirname, '../public/owner.html'));
+});
+
+app.get('/api/owner/stats', adminAuth, async (req, res) => {
+  try {
+    const [totalRevenue, pendingPayments, totalDeliveries, completedDeliveries, activeMerchants, activeDrivers, driverPayouts] = await Promise.all([
+      pool.query('SELECT COALESCE(SUM(total_amount), 0) as total FROM deliveries'),
+      pool.query("SELECT COALESCE(SUM(total_amount), 0) as total FROM deliveries WHERE payment_status = 'pending' OR payment_status IS NULL"),
+      pool.query('SELECT COUNT(*) FROM deliveries'),
+      pool.query("SELECT COUNT(*) FROM deliveries WHERE status = 'delivered'"),
+      pool.query("SELECT COUNT(*) FROM merchants WHERE status = 'active'"),
+      pool.query("SELECT COUNT(*) FROM drivers WHERE status = 'active'"),
+      pool.query('SELECT COALESCE(SUM(earnings), 0) as total FROM drivers')
+    ]);
+    
+    const revenue = parseFloat(totalRevenue.rows[0].total);
+    const platformCommission = revenue * 0.2;
+    
+    res.json({
+      totalRevenue: revenue,
+      platformCommission: platformCommission,
+      driverPayouts: parseFloat(driverPayouts.rows[0].total),
+      pendingPayments: parseFloat(pendingPayments.rows[0].total),
+      totalDeliveries: parseInt(totalDeliveries.rows[0].count),
+      completedDeliveries: parseInt(completedDeliveries.rows[0].count),
+      activeMerchants: parseInt(activeMerchants.rows[0].count),
+      activeDrivers: parseInt(activeDrivers.rows[0].count)
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/owner/top-drivers', adminAuth, async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT name, earnings, total_deliveries, rating 
+      FROM drivers 
+      ORDER BY earnings DESC 
+      LIMIT 10
+    `);
+    res.json(result.rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/owner/recent-deliveries', adminAuth, async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT d.*, dr.name as driver_name 
+      FROM deliveries d 
+      LEFT JOIN drivers dr ON d.driver_id = dr.id 
+      WHERE d.status = 'delivered' 
+      ORDER BY d.actual_delivery_time DESC 
+      LIMIT 20
+    `);
+    res.json(result.rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/owner/merchant-revenue', adminAuth, async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT m.id, m.business_name, m.status,
+        COUNT(d.id) as total_orders,
+        COALESCE(SUM(d.total_amount), 0) as total_revenue
+      FROM merchants m
+      LEFT JOIN deliveries d ON d.merchant_id = m.id
+      GROUP BY m.id, m.business_name, m.status
+      ORDER BY total_revenue DESC
+    `);
+    res.json(result.rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.get('/health', (req, res) => {
   res.json({ status: 'healthy', timestamp: new Date().toISOString() });
 });
