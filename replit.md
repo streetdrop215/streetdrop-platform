@@ -20,6 +20,14 @@ public/
   track.html  - Public live delivery tracking page
   owner.html  - Owner/creator payment dashboard (admin-protected)
   merchants-signup.html - Merchant signup page with business categories
+  appstore.html - App Store for integrations and add-ons
+mobile/
+  App.js      - React Native/Expo app entry point
+  src/
+    screens/  - Customer, Driver, Merchant screens
+    navigation/ - Role-based navigation
+    services/ - API client
+    contexts/ - Auth state management
 ```
 
 ## Features
@@ -35,6 +43,8 @@ public/
 - **Notifications System**: Real-time delivery update notifications
 - **Stripe Integration**: Payment processing with webhooks
 - **PostgreSQL Database**: Persistent storage with proper migrations
+- **App Store**: Discover and install integrations (payments, analytics, marketing)
+- **Mobile App**: React Native/Expo app for iOS and Android (in mobile/ folder)
 
 ## Business Categories
 - Restaurant & Food

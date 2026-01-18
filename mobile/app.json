@@ -1,0 +1,44 @@
+{
+  "expo": {
+    "name": "StreetDrop",
+    "slug": "streetdrop",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "splash": {
+      "resizeMode": "contain",
+      "backgroundColor": "#6366f1"
+    },
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.streetdrop.app",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "StreetDrop needs your location to track deliveries and find nearby drivers.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "StreetDrop uses your location in the background to provide real-time delivery tracking.",
+        "UIBackgroundModes": ["location", "fetch"]
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#6366f1"
+      },
+      "package": "com.streetdrop.app",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Allow StreetDrop to use your location for delivery tracking."
+        }
+      ]
+    ]
+  }
+}
