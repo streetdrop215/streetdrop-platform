@@ -1,6 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
+const cookieParser = require('cookie-parser');
 const path = require('path');
 const { createServer } = require('http');
 const { WebSocketServer } = require('ws');
@@ -21,6 +22,7 @@ app.use(helmet({
   crossOriginEmbedderPolicy: false
 }));
 app.use(cors());
+app.use(cookieParser());
 app.use(express.json());
 
 app.use('/api/public', publicRoutes);
