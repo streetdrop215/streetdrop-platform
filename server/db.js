@@ -67,6 +67,32 @@ async function initDatabase() {
         read BOOLEAN DEFAULT FALSE,
         created_at TIMESTAMP DEFAULT NOW()
       );
+
+      CREATE TABLE IF NOT EXISTS applications (
+        id SERIAL PRIMARY KEY,
+        type VARCHAR(50) NOT NULL,
+        payload JSONB NOT NULL,
+        status VARCHAR(50) NOT NULL DEFAULT 'pending',
+        created_at TIMESTAMP DEFAULT NOW(),
+        updated_at TIMESTAMP DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS events (
+        id SERIAL PRIMARY KEY,
+        kind VARCHAR(50) NOT NULL,
+        detail TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS creator (
+        id INTEGER PRIMARY KEY CHECK (id=1),
+        email VARCHAR(255) NOT NULL,
+        pin_hash VARCHAR(255) NOT NULL
+      );
+
+      INSERT INTO creator (id, email, pin_hash)
+      VALUES (1, 'ahhfyfmorg@gmail.com', 'CHANGE_ME_HASH')
+      ON CONFLICT (id) DO NOTHING;
     `);
     console.log('Database tables initialized');
   } finally {
