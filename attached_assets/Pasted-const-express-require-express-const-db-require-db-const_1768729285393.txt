@@ -1,0 +1,64 @@
+const express = require("express");
+const db = require("../db");
+const requireCreator = require("../middleware/requireCreator");
+const { hashPin } = require("../auth");
+
+const router = express.Router();
+
+router.post("/login", (req, res) => {
+  const { pin } = req.body || {};
+  if (!pin) return res.status(400).json({ ok: false, error: "PIN required" });
+
+  const row = db.prepare("SELECT pin_hash FROM creator WHERE id=1").get();
+  // FIRST RUN: set your PIN by replacing CHANGE_ME_HASH in db.js with hashPin("YOURPIN")
+  if (!row || row.pin_hash === "CHANGE_ME_HASH") {
+    return res.status(500).json({
+      ok: false,
+      error: "Creator PIN not set yet. Update server/db.js pin_hash."
+    });
+  }
+
+  const inputHash = hashPin(pin);
+  if (inputHash !== row.pin_hash) return res.status(401).json({ ok: false, error: "Invalid PIN" });
+
+  res.cookie("creator_session", "1", {
+    httpOnly: true,
+    sameSite: "lax"
+  });
+
+  db.prepare("INSERT INTO events (kind, detail) VALUES (?, ?)")
+    .run("login", "creator_login_success");
+
+  res.json({ ok: true });
+});
+
+router.post("/logout", requireCreator, (req, res) => {
+  res.clearCookie("creator_session");
+  res.json({ ok: true });
+});
+
+router.get("/applications", requireCreator, (req, res) => {
+  const rows = db.prepare("SELECT * FROM applications ORDER BY id DESC LIMIT 500").all();
+  res.json({ ok: true, rows });
+});
+
+router.post("/applications/:id/:action", requireCreator, (req, res) => {
+  const id = Number(req.params.id);
+  const action = req.params.action; // approve|deny
+  const status = action === "approve" ? "approved" : "denied";
+
+  db.prepare("UPDATE applications SET status=?, updated_at=datetime('now') WHERE id=?")
+    .run(status, id);
+
+  db.prepare("INSERT INTO events (kind, detail) VALUES (?, ?)")
+    .run("audit", `application_${status}:${id}`);
+
+  res.json({ ok: true, id, status });
+});
+
+router.get("/events", requireCreator, (req, res) => {
+  const rows = db.prepare("SELECT * FROM events ORDER BY id DESC LIMIT 500").all();
+  res.json({ ok: true, rows });
+});
+
+module.exports = router;
